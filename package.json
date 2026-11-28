@@ -1,0 +1,1 @@
+{"name":"gauge","private":true,"version":"0.3.0","scripts":{"dev":"python scripts/dev.py","build":"npm --prefix frontend run build"}}

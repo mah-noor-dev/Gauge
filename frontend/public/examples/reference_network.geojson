@@ -1,0 +1,279 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          72.301,
+          30.805
+        ]
+      },
+      "properties": {
+        "id": "J1",
+        "kind": "junction",
+        "invert_m": 11.0,
+        "max_depth_m": 1.8
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          72.303,
+          30.804
+        ]
+      },
+      "properties": {
+        "id": "J2",
+        "kind": "junction",
+        "invert_m": 10.2,
+        "max_depth_m": 1.8
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          72.305,
+          30.8025
+        ]
+      },
+      "properties": {
+        "id": "J3",
+        "kind": "junction",
+        "invert_m": 9.4,
+        "max_depth_m": 1.8
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          72.306,
+          30.801
+        ]
+      },
+      "properties": {
+        "id": "O1",
+        "kind": "outfall",
+        "invert_m": 8.5,
+        "max_depth_m": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            72.301,
+            30.805
+          ],
+          [
+            72.303,
+            30.804
+          ]
+        ]
+      },
+      "properties": {
+        "id": "P1",
+        "kind": "pipe",
+        "from_node": "J1",
+        "to_node": "J2",
+        "diameter_m": 0.45,
+        "roughness": 0.013
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            72.303,
+            30.804
+          ],
+          [
+            72.305,
+            30.8025
+          ]
+        ]
+      },
+      "properties": {
+        "id": "P2",
+        "kind": "pipe",
+        "from_node": "J2",
+        "to_node": "J3",
+        "diameter_m": 0.6,
+        "roughness": 0.013
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            72.305,
+            30.8025
+          ],
+          [
+            72.306,
+            30.801
+          ]
+        ]
+      },
+      "properties": {
+        "id": "P3",
+        "kind": "pipe",
+        "from_node": "J3",
+        "to_node": "O1",
+        "diameter_m": 0.75,
+        "roughness": 0.013
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              72.3004,
+              30.804
+            ],
+            [
+              72.30189999999999,
+              30.804
+            ],
+            [
+              72.30189999999999,
+              30.8053
+            ],
+            [
+              72.3004,
+              30.8053
+            ],
+            [
+              72.3004,
+              30.804
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "C1",
+        "kind": "catchment",
+        "outlet_node": "J1",
+        "width_m": 110,
+        "impervious_pct": 70,
+        "slope_pct": 1.0,
+        "n_imperv": 0.015,
+        "n_perv": 0.15,
+        "dstore_imperv_mm": 1.5,
+        "dstore_perv_mm": 5,
+        "horton_max_mm_h": 75,
+        "horton_min_mm_h": 6,
+        "horton_decay_h": 4,
+        "horton_dry_days": 7
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              72.3021,
+              30.8028
+            ],
+            [
+              72.30359999999999,
+              30.8028
+            ],
+            [
+              72.30359999999999,
+              30.804100000000002
+            ],
+            [
+              72.3021,
+              30.804100000000002
+            ],
+            [
+              72.3021,
+              30.8028
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "C2",
+        "kind": "catchment",
+        "outlet_node": "J2",
+        "width_m": 110,
+        "impervious_pct": 70,
+        "slope_pct": 1.0,
+        "n_imperv": 0.015,
+        "n_perv": 0.15,
+        "dstore_imperv_mm": 1.5,
+        "dstore_perv_mm": 5,
+        "horton_max_mm_h": 75,
+        "horton_min_mm_h": 6,
+        "horton_decay_h": 4,
+        "horton_dry_days": 7
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              72.304,
+              30.801
+            ],
+            [
+              72.3055,
+              30.801
+            ],
+            [
+              72.3055,
+              30.8023
+            ],
+            [
+              72.304,
+              30.8023
+            ],
+            [
+              72.304,
+              30.801
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "id": "C3",
+        "kind": "catchment",
+        "outlet_node": "J3",
+        "width_m": 110,
+        "impervious_pct": 70,
+        "slope_pct": 1.0,
+        "n_imperv": 0.015,
+        "n_perv": 0.15,
+        "dstore_imperv_mm": 1.5,
+        "dstore_perv_mm": 5,
+        "horton_max_mm_h": 75,
+        "horton_min_mm_h": 6,
+        "horton_decay_h": 4,
+        "horton_dry_days": 7
+      }
+    }
+  ]
+}

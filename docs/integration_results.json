@@ -1,0 +1,78 @@
+{
+  "checks": [
+    "PostGIS health",
+    "Registration",
+    "Login",
+    "Project creation and persistence",
+    "Project rename persists",
+    "Metric PostGIS study area",
+    "Oversized study area rejection",
+    "Invalid import produces blocking errors",
+    "Invalid version cannot be accepted",
+    "Valid import passes validation",
+    "Warnings require acknowledgement",
+    "Network acceptance",
+    "Boundary frozen after accepted network",
+    "Negative rainfall rejected",
+    "Rainfall load saved",
+    "Saved load reopens",
+    "Volume converts to flow",
+    "Project ownership isolation",
+    "Network ownership isolation",
+    "Admin access isolation",
+    "Admin account listing",
+    "Last active administrator protection",
+    "Deactivation invalidates existing sessions",
+    "Administrator can reactivate an account",
+    "Five failed logins enforce account lockout",
+    "CSRF enforcement",
+    "Separate worker completes real SWMM rainfall run",
+    "Run result contains genuine variable time series",
+    "Continuity diagnostics retained",
+    "Capacity PDF export",
+    "Different saved loads produce different hydraulic outputs",
+    "Cancellation never publishes partial success",
+    "Project export retains versioned data",
+    "Project deletion removes active access",
+    "Logout revokes session"
+  ],
+  "passed": 35,
+  "network": {
+    "nodes": 4,
+    "links": 3,
+    "catchments": 3
+  },
+  "rainfall_summary": {
+    "verdict": "Within capacity",
+    "overflow_point_count": 0,
+    "overflow_volume_m3": 0,
+    "first_overflow_s": null,
+    "peak_depth_m": 0.314525130673641,
+    "diagnostics": {
+      "runoff_continuity_error_pct": 0.0,
+      "routing_continuity_error_pct": -0.903,
+      "warnings": [
+        "WARNING 01: wet weather time step reduced to recording interval for Rain Gage RG",
+        "WARNING 07: routing time step reduced to the wet weather time step"
+      ],
+      "acceptance_limit_pct": 10
+    },
+    "estimate": true,
+    "overflow_integration": "right endpoint at actual adaptive solver steps; timing resolution follows solver steps"
+  },
+  "inflow_summary": {
+    "verdict": "Within capacity",
+    "overflow_point_count": 0,
+    "overflow_volume_m3": 0,
+    "first_overflow_s": null,
+    "peak_depth_m": 0.3806637481843424,
+    "diagnostics": {
+      "runoff_continuity_error_pct": null,
+      "routing_continuity_error_pct": -0.108,
+      "warnings": [],
+      "acceptance_limit_pct": 10
+    },
+    "estimate": true,
+    "overflow_integration": "right endpoint at actual adaptive solver steps; timing resolution follows solver steps"
+  }
+}

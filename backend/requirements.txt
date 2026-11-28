@@ -1,0 +1,16 @@
+fastapi==0.163.1
+uvicorn==0.54.0
+sqlalchemy==2.0.40
+geoalchemy2==0.17.1
+psycopg[binary]==3.3.9
+shapely==2.1.0
+pyproj==3.7.1
+argon2-cffi==25.1.0
+python-multipart==0.0.33
+httpx==0.28.1
+reportlab==5.1.0
+pyswmm==2.1.0
+python-dotenv==1.2.4
+starlette==1.10.0
+swmm-toolkit==0.17.0
+pydantic==2.14.3

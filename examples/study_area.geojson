@@ -1,0 +1,33 @@
+{
+  "type": "Feature",
+  "properties": {
+    "source": "Synthetic engineering test boundary; not surveyed."
+  },
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          72.3,
+          30.8
+        ],
+        [
+          72.307,
+          30.8
+        ],
+        [
+          72.307,
+          30.806
+        ],
+        [
+          72.3,
+          30.806
+        ],
+        [
+          72.3,
+          30.8
+        ]
+      ]
+    ]
+  }
+}

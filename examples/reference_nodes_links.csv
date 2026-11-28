@@ -1,0 +1,8 @@
+id,kind,longitude,latitude,invert_m,max_depth_m,from_node,to_node,diameter_m,roughness
+J1,junction,72.301,30.805,11.0,1.8,,,,
+J2,junction,72.303,30.804,10.2,1.8,,,,
+J3,junction,72.305,30.8025,9.4,1.8,,,,
+O1,outfall,72.306,30.801,8.5,0,,,,
+P1,pipe,,,,,J1,J2,0.45,0.013
+P2,pipe,,,,,J2,J3,0.6,0.013
+P3,pipe,,,,,J3,O1,0.75,0.013

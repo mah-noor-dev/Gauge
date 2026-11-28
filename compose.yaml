@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: gauge
+      POSTGRES_USER: gauge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run Start-Gauge.cmd first to generate local secrets}
+    volumes:
+      - gauge_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gauge -d gauge"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://gauge:${POSTGRES_PASSWORD}@db:5432/gauge
+      GAUGE_WORKER_TOKEN: ${GAUGE_WORKER_TOKEN}
+      GAUGE_DATA_DIR: /app/data
+      COOKIE_SECURE: "false"
+      PUBLIC_ORIGIN: http://localhost:8080
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-gauge@localhost}
+    command: ["sh", "-c", "python -m app.cli init-db && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "127.0.0.1:8080:8000"
+    volumes:
+      - gauge_artifacts:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  worker:
+    build: .
+    environment:
+      GAUGE_WORKER_TOKEN: ${GAUGE_WORKER_TOKEN}
+      GAUGE_API_URL: http://api:8000
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  gauge_database:
+  gauge_artifacts:
