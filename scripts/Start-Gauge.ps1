@@ -45,10 +45,27 @@ if (!(Test-Path '.venv\Scripts\python.exe')) {
     if ($LASTEXITCODE -ne 0) { throw 'Python environment creation failed.' }
 }
 $pythonExe = Join-Path $projectRoot '.venv\Scripts\python.exe'
-if (!(Test-Path '.venv\gauge-installed-0.3')) {
-    & $pythonExe -m pip install -r 'backend\requirements.txt'
+if (!(Test-Path '.venv\gauge-installed-0.4')) {
+    & $pythonExe -m pip install -r 'backend\requirements-generation.txt'
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check your Internet connection and the error above.' }
-    New-Item '.venv\gauge-installed-0.3' -ItemType File -Force | Out-Null
+    New-Item '.venv\gauge-installed-0.4' -ItemType File -Force | Out-Null
+}
+$frontendBuild = 'frontend\dist\index.html'
+$needsBuild = !(Test-Path $frontendBuild)
+if (!$needsBuild) {
+    $builtAt = (Get-Item $frontendBuild).LastWriteTimeUtc
+    $sources = @(Get-ChildItem 'frontend\src' -Recurse -File) + @(Get-Item 'frontend\package.json', 'frontend\package-lock.json', 'frontend\vite.config.ts', 'frontend\tsconfig.json')
+    $needsBuild = @($sources | Where-Object { $_.LastWriteTimeUtc -gt $builtAt }).Count -gt 0
+}
+if ($needsBuild) {
+    if (!(Get-Command npm -ErrorAction SilentlyContinue)) { throw 'Install Node.js 22 or newer, then retry. It is required to build the Git checkout frontend.' }
+    Push-Location 'frontend'
+    try {
+        & npm ci --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' }
+        & npm run build
+        if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed. Review the error above.' }
+    } finally { Pop-Location }
 }
 if (!(Test-Path '.env')) {
     Write-Host 'PostgreSQL with the PostGIS extension must be installed. The next step creates a dedicated Gauge database and application role.' -ForegroundColor Cyan

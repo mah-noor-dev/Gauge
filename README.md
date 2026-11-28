@@ -1,6 +1,6 @@
 # Gauge implementation increment
 
-Gauge is a React/TypeScript + CesiumJS web application backed by FastAPI, PostgreSQL/PostGIS and a separate real PySWMM worker. This package contains editable source and a prebuilt frontend. Native use does not require Node.js unless you change and rebuild the frontend.
+Gauge is a React/TypeScript + CesiumJS web application backed by FastAPI, PostgreSQL/PostGIS and a separate real PySWMM worker. The Git checkout contains editable source. Native Windows startup builds missing or changed frontend sources and therefore requires Node.js 22+ alongside Python 3.12. See [the current handover](docs/HANDOVER_DEC10.md) before continuing either member’s work.
 
 ## Start on Windows
 
@@ -34,7 +34,7 @@ Container volumes retain database records and artifacts. `docker compose down -v
 
 1. Register, sign in, and create a named project.
 2. In **Map workspace**, upload `examples/study_area.geojson` or draw your own study polygon. Confirm and save it. The backend enforces the 5 km² limit.
-3. Open **Network import** and upload `examples/reference_network.geojson`. Describe the source accurately: **Synthetic engineering reference input; not surveyed; assumed common vertical datum**.
+3. Open **Network preparation** and upload `examples/reference_network.geojson`. Describe the source accurately: **Synthetic engineering reference input; not surveyed; assumed common vertical datum**.
 4. Review field mapping, validate the file, review the warnings, and accept the network. A numbered immutable version and spatial node/link/catchment records are saved.
 5. Open **Load scenarios**. Enter a name, set simulation duration to 120 minutes, rainfall to 25 mm/h for 60 minutes, and save the revision. All numbers here are user-entered test assumptions.
 6. Check that the worker is **Online**, then run the capacity check. Open **Capacity results** for stored series, element selection and time playback.
@@ -49,8 +49,8 @@ The reference files contain a geographically placed, **synthetic** engineering n
 - Registration/login/logout, Argon2 password hashing, hashed server sessions, CSRF checks, five-attempt lockout, User/Admin checks and project ownership.
 - Account administration with current-role checks, deactivation and final-active-administrator protection. Password reset has a real SMTP path but requires configuration; SMTP delivery has not been exercised in this environment.
 - Project creation, rename, open and soft deletion; persisted GeoJSON polygons; PostGIS geography area checks; accepted-network boundary locking.
-- Real CSV/GeoJSON upload, mapping, normalization, required-field/unit/geometry/topology checks, blocking errors, warnings and immutable acceptance.
-- Versioned rainfall and junction inflow loads, profile CSV/table editing, unit conversion and server validation.
+- Real CSV/GeoJSON/SWMM `.inp` upload, mapping where needed, normalization, required-field/unit/geometry/topology checks, blocking errors, warnings and immutable acceptance.
+- Versioned rainfall and junction/storage inflow loads, profile CSV/table editing, unit conversion and server validation.
 - A bounded SWMM adapter for junctions, free outfalls, circular pipes, rectangular open channels, Horton catchments, rainfall and junction inflows. Separate durable-job worker, cancellation, final continuity checks and stored output.
 - Results map, element depth/flow series, status timeline, run history, audit activity, basic PDF export and project JSON export.
 - All twelve SDD screen routes have a consistent interface. Intervention, comparison, AI, ML and catalogue routes explicitly show their integration status.
@@ -59,9 +59,9 @@ The exact SRS requirement matrix and technical limits are in `docs/IMPLEMENTATIO
 
 ## Remaining implementation
 
-Automatic estimated-network generation; GeoPackage and SWMM `.inp` import; other source CRS/unit conversions; direct channel-inflow attachments; persisted intervention scenarios and catalogue; hydraulic intervention translation and comparison; external LLM actions; ML training/inference; configured high-resolution terrain/buildings; complete flood playback effects; production HTTPS deployment and backup/restore scheduling.
+Live Lahore generation source access and extent/outfall review; GeoPackage import; CRS/unit conversion for non-SWMM GIS files; direct channel-inflow attachments; persisted intervention scenarios and catalogue; hydraulic intervention translation and comparison; external LLM actions; ML training/inference; configured high-resolution terrain/buildings; complete flood playback effects; production HTTPS deployment and backup/restore scheduling.
 
-Pending functions do not fabricate stored records, costs, ML accuracy, assistant replies or simulation results. The available `.inp` **export** is the actual generated model for a completed run; `.inp` **import** remains pending.
+Pending functions do not fabricate stored records, costs, ML accuracy, assistant replies or simulation results. Native `.inp` import now preserves supported hydraulic sections, accepts a declared CRS or explicit schematic display placement, and converts SI/US hydraulic units. Pumps, weirs, orifices, external file references and other unsupported nonempty sections are rejected explicitly. SWMManywhere generation is integrated with a durable review queue; live Lahore source downloads are still blocked in the recorded environment. It is not yet a verified Lahore pilot.
 
 ## Manual setup on Linux/macOS or an already configured Windows environment
 
@@ -71,7 +71,7 @@ Use 64-bit Python 3.12, PostgreSQL/PostGIS, and the provided built frontend:
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
-python -m pip install -r backend/requirements.txt
+python -m pip install -r backend/requirements-generation.txt
 python scripts/configure.py
 python scripts/start.py
 ```
@@ -111,9 +111,9 @@ The build copies Cesium workers, widgets and assets locally. Map code is loaded 
 The recorded verification uses real PostgreSQL/PostGIS, HTTP requests and a separately running PySWMM worker. Pure domain/engine tests run with:
 
 ```bash
-python -m pip install -r backend/requirements-dev.txt
+python -m pip install -r backend/requirements-dev.txt -r backend/requirements-generation.txt
 cd backend
-python -m pytest tests/test_domain.py -q
+python -m pytest tests -q
 ```
 
 `backend/tests/integration_check.py` runs a separate real-service integration suite. Use **only an isolated test database and API**; it creates and mutates test accounts/projects. Start API and worker against that isolated database, set `DATABASE_URL` to the same test database and explicitly set `GAUGE_ALLOW_TEST_MUTATIONS=1`. Set `GAUGE_TEST_API` if its origin differs from `http://127.0.0.1:8000`, then run the script from `backend/`. It does not replace PostgreSQL with a mock database.
@@ -148,3 +148,15 @@ See `docs/VERIFICATION.md` for the actual checks and limitations of this handove
 | `scripts/` | Windows/native setup and service launch |
 | `examples/` | Clearly labelled valid/invalid reference inputs |
 | `docs/` | Requirement status and verification record |
+
+## Two network input routes (0.4)
+
+In **Network preparation**, choose **Import existing data** or **Generate estimated network**. For `.inp`, upload a self-contained model, enter its actual source EPSG code, describe its source, validate, acknowledge warnings, and accept. Use schematic placement only when the coordinates are local schematic XY; it never establishes a surveyed geographical position. Native storage nodes and original hydraulic lengths, dimensions, catchment areas, offsets and source options are retained. Saved Gauge loads replace original rainfall and external node inflow series explicitly.
+
+Generation uses SWMManywhere 0.2.4 in a separate supervised child process. Native startup includes the generation worker when the optional generation dependencies are installed; Docker Compose includes a separate `generation` service and private persistent volume. Source downloads require Internet and source-provider availability. A failed download remains failed, and output outside the study area remains blocked for review. No network is fabricated when a provider fails.
+
+The generation worker’s private directory retains source artifacts, original `.inp`, logs and hashes. Generated infrastructure remains **Estimated** after acceptance. A generation job creates a draft; the user must review and accept it before simulation. Cancellation, expired leases and changed study areas prevent publication of stale/partial success.
+
+On a pre-existing 0.3 database, `python -m app.cli init-db` adds the generation queue and records schema version 2 without resetting records. `db/002_generation.sql` is the equivalent additive SQL migration after the baseline. Back up live records first. Alembic migration management is still pending.
+
+Native/generation integration contracts can be reproduced with `python -m tests.generation_integration_check` from `backend/` against the same isolated API and database. Keep the hydraulic worker running and the generation worker stopped for that deterministic suite. It submits clearly identified synthetic completion inputs to test the queue, not live provider downloads.
