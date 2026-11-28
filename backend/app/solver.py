@@ -17,6 +17,9 @@ def stamp(seconds):
     return t.strftime('%m/%d/%Y'),t.strftime('%H:%M:%S')
 
 def build_input(network,load):
+    if 'gauge_model' in network:
+        from .swmm_input import build_native
+        return build_native(network,load)
     features=network['features'];nodes=[f['properties'] for f in features if f['properties']['kind'] in ['junction','outfall']];links=[f['properties'] for f in features if f['properties']['kind'] in ['pipe','channel']];catchments=[f['properties'] for f in features if f['properties']['kind']=='catchment']
     if len(nodes)>500:raise ValueError('Initial SWMM adapter supports at most 500 nodes per run.')
     end_date,end_time=stamp(load['duration_s'])
@@ -53,6 +56,10 @@ def build_input(network,load):
     if inflows:out+=section('INFLOWS',inflows)
     if rows:out+=section('TIMESERIES',rows)
     out+=section('REPORT',[['INPUT','NO'],['CONTROLS','NO'],['SUBCATCHMENTS','ALL'],['NODES','ALL'],['LINKS','ALL']])
+    out+=section('MAP',[['UNITS','DEGREES']])
+    out+=section('COORDINATES',[[f['properties']['id'],*f['geometry']['coordinates'][:2]] for f in features if f['properties']['kind'] in ['junction','outfall']])
+    out+=section('VERTICES',[[f['properties']['id'],*c[:2]] for f in features if f['properties']['kind'] in ['pipe','channel'] for c in f['geometry']['coordinates'][1:-1]])
+    out+=section('POLYGONS',[[f['properties']['id'],*c[:2]] for f in features if f['properties']['kind']=='catchment' for c in f['geometry']['coordinates'][0]])
     return out
 
 def classify(depth,full,flood=0,surcharged=False):
@@ -64,7 +71,12 @@ def execute(network,load,progress=lambda x:False):
     from pyswmm import Simulation,Nodes,Links
     props={f['properties']['id']:f['properties'] for f in network['features']}
     series={k:[] for k,p in props.items() if p['kind']!='catchment'}
-    metrics={k:{'max_depth_m':0.,'peak_flow_m3s':0.,'peak_depth_s':0.,'peak_flow_s':0.,'overflow_volume_m3':0. if p['kind']=='junction' else None,'overflow_duration_s':0. if p['kind']=='junction' else None,'first_overflow_s':None,'capacity_status':'Within capacity'} for k,p in props.items() if p['kind']!='catchment'}
+    node_kinds = ['junction','storage','outfall']
+    flooding_kinds = ['junction','storage']
+    native = network.get('gauge_model', {})
+    length_factor = native.get('length_to_m',1.)
+    flow_factor = native.get('flow_to_m3s',1.)
+    metrics={k:{'max_depth_m':0.,'peak_flow_m3s':0.,'peak_depth_s':0.,'peak_flow_s':0.,'overflow_volume_m3':0. if p['kind'] in flooding_kinds else None,'overflow_duration_s':0. if p['kind'] in flooding_kinds else None,'first_overflow_s':None,'capacity_status':'Within capacity'} for k,p in props.items() if p['kind']!='catchment'}
     last_s=0.;last_sample=-60.;last_poll=0.;elapsed_wall=time.monotonic()
     with tempfile.TemporaryDirectory(prefix='gauge-swmm-') as tmp:
         inp=Path(tmp)/'model.inp';inp.write_text(build_input(network,load),encoding='utf-8')
@@ -77,29 +89,35 @@ def execute(network,load,progress=lambda x:False):
                 take=seconds-last_sample>=60 or seconds>=load['duration_s']
                 for key,p in props.items():
                     if p['kind']=='catchment':continue
-                    obj=node_objs.get(key) or link_objs.get(key)
-                    depth=float(obj.depth);flow=float(obj.total_inflow if key in node_objs else obj.flow)
-                    flood=max(float(obj.flooding),0.) if p['kind']=='junction' else 0.
+                    source_id=p.get('swmm_id',key)
+                    is_node=p['kind'] in node_kinds
+                    obj=node_objs[source_id] if is_node else link_objs[source_id]
+                    depth=float(obj.depth)*length_factor;flow=float(obj.total_inflow if is_node else obj.flow)*flow_factor
+                    flood=max(float(obj.flooding)*flow_factor,0.) if p['kind'] in flooding_kinds else 0.
                     if not all(math.isfinite(x) for x in [depth,flow,flood]):raise ValueError('Solver returned a non-finite hydraulic result.')
-                    full=p.get('max_depth_m',0) if key in node_objs else p.get('diameter_m',p.get('depth_m',0))
+                    full=(p.get('max_depth_m',0) or float(obj.full_depth)*length_factor) if is_node else p.get('diameter_m',p.get('depth_m',0))
                     # Junction surcharge starts at its highest connected conduit crown,
                     # even before flooding at the modeled ground elevation.
                     crown=0
                     if p['kind']=='junction':
                         connected=[q for q in props.values() if q['kind'] in ['pipe','channel'] and key in [q['from_node'],q['to_node']]]
-                        crown=max([q.get('diameter_m',q.get('depth_m',0)) for q in connected],default=full)
+                        def conduit_crown(q):
+                            offset=q.get('inlet_offset_m',0) if q['from_node']==key else q.get('outlet_offset_m',0)
+                            if native.get('options',{}).get('LINK_OFFSETS','DEPTH').upper()=='ELEVATION':offset-=p['invert_m']
+                            return offset+q.get('diameter_m',q.get('depth_m',0))
+                        crown=max([conduit_crown(q) for q in connected],default=full)
                     status=classify(depth,full,flood,p['kind']=='junction' and depth>crown+1e-6)
                     m=metrics[key]
                     if depth>m['max_depth_m']:m['max_depth_m']=depth;m['peak_depth_s']=seconds
                     if abs(flow)>m['peak_flow_m3s']:m['peak_flow_m3s']=abs(flow);m['peak_flow_s']=seconds
-                    if p['kind']=='junction':
+                    if p['kind'] in flooding_kinds:
                         m['overflow_volume_m3']+=flood*dt
                         if flood>1e-8:
                             m['overflow_duration_s']+=dt
                             if m['first_overflow_s'] is None:m['first_overflow_s']=seconds
                     order=['Within capacity','Near capacity','Overloaded']
                     if order.index(status)>order.index(m['capacity_status']):m['capacity_status']=status
-                    if take:series[key].append({'time_s':seconds,'depth_m':depth,'flow_m3s':flow,'flooding_m3s':flood if key in node_objs else None,'status':status})
+                    if take:series[key].append({'time_s':seconds,'depth_m':depth,'flow_m3s':flow,'flooding_m3s':flood if is_node else None,'status':status})
                 if take:last_sample=seconds
                 last_s=seconds
                 if time.monotonic()-last_poll>1:
