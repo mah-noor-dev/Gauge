@@ -79,3 +79,16 @@ Windows startup, source screen and saved Lahore area (0.316 km²) were observed 
 After the process-local projection workaround, the Lahore job downloaded elevation, buildings and streets and reached graph validation. It failed because no road carried a `lanes` tag. The adapter now allows SWMManywhere 0.2.4's existing missing-lane fallback while preserving geometry checks and recording the estimated assumption. No OSM observation is fabricated. The cached missing-lanes/empty-river regression pipeline completes; the user must retry the same saved Lahore area on Windows. “No water network found” is an upstream warning and does not by itself establish that generation is impossible or that no physical drain exists. Outfall assumptions still require review.
 
 The download-free backport helper `scripts/apply_generation_fix.py` supports the existing 0.4 source layout. It backs up changed source under ignored `data/`, adds a scoped missing-lane contract correction and provenance note, and removes foreign geospatial data paths only from bundled-wheel Windows subprocesses launched by `scripts/start.py`. It can be pasted into Python through PowerShell when file downloads are unavailable. The parent shell and PostgreSQL files are not altered. It was checked against original commit 8b1bf34, repeated application and real streetcover execution, including cleanup on errors.
+
+
+## Current laptop continuation: existing Lahore draft
+
+Generation has now completed on the target Windows laptop. Its supplied model was checked with 219 nodes, 178 links and 141 catchments. Version 0.4.1 fixes false disconnection reports and repairs 18 equal-area self-touching map rings while preserving original hydraulic text. The complete source model extends beyond the saved 0.316 km² area; the owner-reviewed proposal covers 0.388 km². See the latest verification section for real API/database/worker results.
+
+1. Stop Gauge, integrate this update and rebuild the frontend (`cd frontend`, `npm run build`, then return to the repository root). `Start-Gauge.cmd` runs the additive schema migration automatically. Keep `.env`, database and `data/` intact.
+2. Open the existing project, **Network preparation → Generate estimated network → Review generated model**. Do not regenerate the downloaded model.
+3. Choose **Review model extent**. Inspect the preview, source assumptions, 18 map-shape repairs and proposed 0.316 → 0.388 km² area. The original model assets are neither moved nor clipped.
+4. If this extent is suitable for the project, tick the explicit area acknowledgement and choose **Apply reviewed extent**. The draft should have zero blocking errors.
+5. Review the remaining estimated-data and hydraulic warnings, tick their acknowledgement, then choose **Accept network version**. Save a clearly labelled rainfall load and run a full capacity check.
+
+Ali should next review estimated outfall locations, elevation/building coverage, source datum and the non-positive slope warnings before drawing engineering conclusions. Noor should record the target-laptop map/validation/restart screenshots. AI/ML and intervention work remains pending; do not describe this increment as completion of the full FYP.

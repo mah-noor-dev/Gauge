@@ -41,3 +41,8 @@ On 2 December review agency responses; on 5 December make the data availability 
 - Upstream cached Andorra inputs: SWMManywhere completed generation. The adapter engine-checked and transformed the actual output, then blocked its boundary errors (812 nodes, 786 links, 649 catchments; 304 geometry/extent errors). This is useful integration evidence and remains an unaccepted non-Lahore model.
 
 The synthetic `examples/` files exercise software behavior only. They are not observations, municipal assets or an ML training dataset.
+
+
+### Supplied target-laptop Lahore output
+
+The owner supplied actual generated model artifacts after the Windows downloads completed. Source-native EPSG:32643 coordinates transform to the Lahore study area. Its 219 nodes, 178 links and 141 active catchments remain Estimated; underground asset locations and dimensions are model assumptions, not a municipal survey. The full extent is about 0.388 km² versus the original 0.316 km² rectangle. Native extent review retains original hydraulic input and offers an explicit area decision; no additional source download is needed for that draft. The private uploaded model is not committed to the public repository.

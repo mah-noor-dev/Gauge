@@ -14,6 +14,7 @@ import shlex
 from pyproj import CRS, Transformer
 from shapely.geometry import shape, mapping
 from shapely.ops import transform
+from shapely import make_valid
 
 FLOW_TO_SI = {'CMS': 1., 'LPS': .001, 'MLD': 1000/86400,
               'CFS': .028316846592, 'GPM': .003785411784/60,
@@ -146,6 +147,16 @@ def parse_swmm(data):
         if points and points[0] != points[-1]:
             points = [*points, points[0]]
         geom = {'type': 'Polygon', 'coordinates': [points]} if points else None
+        repair = None
+        if geom:
+            original = shape(geom)
+            if not original.is_valid and original.area > 0:
+                fixed = make_valid(original)
+                delta = abs(fixed.area-original.area)/original.area
+                if fixed.geom_type in ['Polygon','MultiPolygon'] and fixed.is_valid and not fixed.is_empty and delta <= 1e-8:
+                    geom = mapping(fixed)
+                    repair = {'method':'make_valid linework','relative_area_change':delta,
+                              'scope':'map geometry only; original SWMM input and hydraulic area unchanged'}
         p = {'id': key, 'kind': 'catchment', 'outlet_node': row[2],
              'area_m2': number(row, 3, key)*(4046.8564224 if units in US_UNITS else 10000),
              'impervious_pct': number(row, 4, key), 'width_m': number(row, 5, key)*length,
@@ -155,6 +166,7 @@ def parse_swmm(data):
              'infiltration_method': options.get('INFILTRATION', 'HORTON'),
              'native_infiltration': infiltration.get(key, [key])[1:],
              'model_assumptions': {'parameters': 'preserved from original SWMM input'}}
+        if repair:p['map_geometry_repair']=repair
         features.append({'type': 'Feature', 'geometry': geom, 'properties': p})
     # SWMM uses separate namespaces; a node and conduit can both be called 1.
     # Stable Gauge keys prevent collisions without modifying source hydraulics.
@@ -294,7 +306,13 @@ def validate_native(raw, area, source_note, source_label='Imported'):
     nodes = {f['properties']['id']: f for f in out['features'] if f['properties']['kind'] in ['junction', 'outfall', 'storage']}
     links = [f for f in out['features'] if f['properties']['kind'] in ['pipe', 'channel']]
     catches = [f for f in out['features'] if f['properties']['kind'] == 'catchment']
+    # Map coverage must not remove real hydraulic connections from this graph.
     adjacency = {}
+    for feature in links:
+        edge=feature['properties'];start,end=edge.get('from_node'),edge.get('to_node')
+        if start in nodes and end in nodes and start!=end:
+            adjacency.setdefault(start,[]).append(end)
+            adjacency.setdefault(end,[]).append(start)
     for f in out['features']:
         p = f['properties']; key = p['id']; kind = p['kind']
         p.update(source_label=source_label, source_note=source_note,
@@ -304,7 +322,9 @@ def validate_native(raw, area, source_note, source_label='Imported'):
                 raise ValueError('Asset ID is duplicated or unsupported.')
             seen.add(key)
             if f['geometry'] is not None:
-                g = geometry(f['geometry'], 'Point' if kind in ['junction', 'outfall', 'storage'] else 'Polygon' if kind == 'catchment' else 'LineString')
+                g = geometry(f['geometry'], 'Point' if kind in ['junction', 'outfall', 'storage'] else None if kind == 'catchment' else 'LineString')
+                if kind=='catchment' and g.geom_type not in ['Polygon','MultiPolygon']:
+                    raise ValueError('Catchment map geometry must be Polygon or MultiPolygon.')
                 if not bounds.buffer(1e-7).covers(g):
                     raise ValueError('Model geometry lies outside the saved study area. Use the actual model extent or explicit schematic placement.')
             elif kind != 'catchment':
@@ -321,8 +341,6 @@ def validate_native(raw, area, source_note, source_label='Imported'):
                 num(p['roughness'], 'roughness', .001, 1)
                 for field in (['diameter_m'] if kind == 'pipe' else ['width_m', 'depth_m']):
                     num(p[field], field, .001, 1000)
-                adjacency.setdefault(p['from_node'], []).append(p['to_node'])
-                adjacency.setdefault(p['to_node'], []).append(p['from_node'])
                 p['slope'] = (nodes[p['from_node']]['properties']['invert_m']-nodes[p['to_node']]['properties']['invert_m'])/p['length_m']
                 if p['slope'] <= 0:
                     warnings.append({'element': key, 'message': 'Non-positive invert slope retained from source; original routing settings govern reverse/pressurized flow.'})
@@ -331,6 +349,8 @@ def validate_native(raw, area, source_note, source_label='Imported'):
                         if abs(GEOD.inv(*coordinate[:2], *nodes[node_id]['geometry']['coordinates'][:2])[2]) > 2:
                             raise ValueError('Conduit map endpoint does not match its referenced node within 2 m.')
             elif kind == 'catchment':
+                if p.get('map_geometry_repair'):
+                    warnings.append({'element':key,'message':'Self-touching map rings repaired without changing their area. Original SWMM input and declared hydraulic area are unchanged.'})
                 if p['outlet_node'] not in nodes:
                     raise ValueError('Subcatchment outlet must reference a supported node; cascaded subcatchment routing is not supported.')
                 num(p['area_m2'], 'area_m2', .001, 1e10)
@@ -355,4 +375,7 @@ def validate_native(raw, area, source_note, source_label='Imported'):
         warnings.append({'element': 'network', 'message': 'Map placement is schematic, not a surveyed geographical location. Hydraulic lengths and areas remain from the source model.'})
     if source_label == 'Estimated':
         warnings.append({'element': 'network', 'message': 'Generated infrastructure and hydraulic parameters are estimated; open geographical data does not establish actual underground drainage.'})
+    if model.get('extent_review'):
+        r=model['extent_review']
+        warnings.append({'element':'network','message':f"Study area explicitly extended from {r['previous_area_m2']/1e6:.3f} to {r['adopted_area_m2']/1e6:.3f} km² to retain the actual model extent. No assets were moved or clipped."})
     return out, {'errors': errors, 'warnings': warnings, 'counts': {'nodes': len(nodes), 'links': len(links), 'catchments': len(catches)}}

@@ -17,7 +17,7 @@ from sqlalchemy import select, func, text, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from geoalchemy2.shape import from_shape
-from shapely.geometry import shape
+from shapely.geometry import shape, MultiPolygon
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from .models import User, AuthSession, ResetToken, Project, Network, Node, Link, Catchment, Load, Run, GenerationJob, Artifact, Audit, SessionLocal, get_db, now, uid
@@ -29,7 +29,7 @@ PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(30))
 COOKIE_SECURE = os.getenv('COOKIE_SECURE','false').lower() == 'true'
 WORKER_TOKEN = os.getenv('GAUGE_WORKER_TOKEN','')
-VERSION = '0.4.0'
+VERSION = '0.4.1'
 
 @asynccontextmanager
 async def lifespan(app):
@@ -369,7 +369,9 @@ def accept_network(nid:str,data:Acceptance,u:User=Depends(actor),db:Session=Depe
         if props['kind'] in ['pipe','channel']:
             db.add(Link(network_id=n.id,asset_key=props['id'],from_node_id=node_ids[props['from_node']],to_node_id=node_ids[props['to_node']],geom=from_shape(shape(f['geometry']),srid=4326),properties=props,source_label=props.get('source_label','Imported')))
         elif props['kind']=='catchment':
-            db.add(Catchment(network_id=n.id,asset_key=props['id'],outlet_node_id=node_ids[props['outlet_node']],geom=from_shape(shape(f['geometry']),srid=4326) if f['geometry'] else None,properties=props,source_label=props.get('source_label','Imported')))
+            catch_geom=shape(f['geometry']) if f['geometry'] else None
+            if catch_geom is not None and catch_geom.geom_type=='Polygon':catch_geom=MultiPolygon([catch_geom])
+            db.add(Catchment(network_id=n.id,asset_key=props['id'],outlet_node_id=node_ids[props['outlet_node']],geom=from_shape(catch_geom,srid=4326) if catch_geom is not None else None,properties=props,source_label=props.get('source_label','Imported')))
     p.updated_at=now();audit(db,u,'network.accepted',n.project_id,network_id=n.id,version=n.version);db.commit();return network_view(n,True)
 
 @app.post('/api/v1/projects/{pid}/loads',status_code=201)
@@ -537,6 +539,8 @@ def complete(rid:str,data:Completion,db:Session=Depends(get_db)):
 
 from .generation_routes import register_generation_routes
 register_generation_routes(app,actor,owned,audit,WORKER_TOKEN)
+from .model_review_routes import register_model_review_routes
+register_model_review_routes(app,actor,owned,network_owned,audit,network_view,project_view)
 
 # Built React client is served from the same origin for native and container runs.
 FRONTEND=Path(__file__).resolve().parents[2]/'frontend'/'dist'

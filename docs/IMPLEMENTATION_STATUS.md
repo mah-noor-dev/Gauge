@@ -11,7 +11,7 @@ Status records this handover rather than the eventual product. Working means an 
 | FR-05 | Working within supported CRS | Polygon draw/upload; EPSG:4326; persisted geometry; PostGIS geography area and 5 km² limit. |
 | FR-06 | Partial | CSV/GeoJSON import/mapping plus native SWMM input with explicit CRS/schematic placement, SI/US unit conversion and original hydraulic sections retained. GeoPackage and non-SWMM CRS conversion remain. |
 | FR-07 | Working for supported formats | Required values, IDs, dimensions, units, geometry, boundary coverage, endpoint agreement, downhill gravity slope, outlet reachability, blocking errors and warnings. |
-| FR-08 | Partial; live Lahore blocked | Separate SWMManywhere worker, durable job queue/leases/cancellation, private source artifacts/hashes, Estimated drafts and manual acceptance. Live Lahore elevation download fails certificate validation in this environment. Actual upstream cached-source generation completed; its output has blocking extent errors. Two usable Lahore pilots and engineering review remain. |
+| FR-08 | Partial; supplied Lahore output verified | Separate SWMManywhere worker, durable job queue/leases/cancellation, private source artifacts/hashes, Estimated drafts and manual acceptance. Target Windows generation produced a supplied Lahore model. Explicit extent review and conservative map-ring repair pass isolated real database/acceptance/worker checks for that output. Target-laptop acceptance, a second usable Lahore pilot and engineering review remain. |
 | FR-09 | Partial | Imported provenance, source notes, content hashes, immutable numbered accepted networks and separate spatial assets. Generated assets retain Estimated labels and generator/input hashes; edited-scenario lineage remains. |
 | FR-10 | Working | Constant rainfall, editable step profile, CSV, units, graph and immutable saved load. |
 | FR-11 | Partial | Junction/storage volume/duration and flow profile, target validation and conversion. Channel attachment remains. |
@@ -47,7 +47,7 @@ Status records this handover rather than the eventual product. Working means an 
 
 ## Architecture and operational status
 
-The API owns durable records and private artifacts. The separate worker claims jobs through authenticated internal HTTP, sends heartbeats and uses attempt tokens for atomic completion. PostgreSQL/PostGIS is required. The schema bootstrap records versions 1 and 2; explicit SQL is included in `db/001_initial.sql` and additive `db/002_generation.sql`. Alembic-based future migrations are not implemented.
+The API owns durable records and private artifacts. The separate worker claims jobs through authenticated internal HTTP, sends heartbeats and uses attempt tokens for atomic completion. PostgreSQL/PostGIS is required. The schema bootstrap records versions 1, 2 and 3; explicit SQL is included in `db/001_initial.sql` and additive `db/002_generation.sql` and `db/003_catchment_multipolygons.sql`. Alembic-based future migrations are not implemented.
 
 The local launcher serves the built React application and API from one origin. Native scripts and Docker Compose definitions are provided. Internet HTTPS deployment, scheduled backups, restoration rehearsal, multi-user load tests and production hardening are pending. Windows launcher behavior and the Docker image must be exercised on the target laptop; the recorded execution environment is Linux without a Docker engine.
 

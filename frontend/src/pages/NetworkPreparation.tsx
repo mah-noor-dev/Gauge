@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,lazy,Suspense} from 'react';
 import {ArrowDownToLine,ArrowRight,Check,FileText,Globe2,Loader2,Map,ShieldCheck,Upload,X} from 'lucide-react';
 import {api} from '../api';
 import {Badge,Empty,Notice,PageHeading} from '../components/common';
@@ -7,16 +7,20 @@ type Issue={element:string;message:string};
 type Draft={id:string;name:string;version:number|null;digest:string;geojson:unknown;validation:{errors:Issue[];warnings:Issue[];counts:Record<string,number>}};
 type UploadInfo={artifact_id:string;name:string;size_bytes:number;columns:string[];target_fields:string[];feature_count:number;native_swmm:boolean;flow_units:string|null};
 type Job={id:string;name:string;state:string;stage:string;network_id:string|null;error:string|null;config:{bbox:number[]};created_at:string};
-type Props={project:{id:string;boundary:unknown;area_m2?:number};busy:boolean;caps:{generation_worker_online?:boolean};act:(fn:()=>Promise<void>)=>Promise<void>;onAccepted:(network:Draft)=>Promise<void>};
+type ExtentPreview={boundary:unknown;area_m2:number;current_area_m2:number;repairs:number;network:unknown;validation:{errors:Issue[];warnings:Issue[]};proposal_digest:string};
+type Props={project:{id:string;boundary:unknown;area_m2?:number};busy:boolean;caps:{generation_worker_online?:boolean};act:(fn:()=>Promise<void>)=>Promise<void>;onAccepted:(network:Draft)=>Promise<void>;onProjectUpdated:()=>Promise<void>};
 const activeStates=['QUEUED','RUNNING','CANCELLING'];
+const ReviewMap=lazy(()=>import('../MapView'));
 
-export default function NetworkPreparation({project,busy,caps,act,onAccepted}:Props){
+export default function NetworkPreparation({project,busy,caps,act,onAccepted,onProjectUpdated}:Props){
  const [source,setSource]=useState<'import'|'generate'>('import');
  const [upload,setUpload]=useState<UploadInfo|null>(null),[mapping,setMapping]=useState<Record<string,string>>({});
  const [note,setNote]=useState(''),[crs,setCrs]=useState('EPSG:4326'),[schematic,setSchematic]=useState(false);
  const [draft,setDraft]=useState<Draft|null>(null),[ack,setAck]=useState(false);
  const [name,setName]=useState('Estimated drainage network'),[estimated,setEstimated]=useState(false);
  const [jobs,setJobs]=useState<Job[]>([]),[jobError,setJobError]=useState('');
+ const [extent,setExtent]=useState<ExtentPreview|null>(null),[extentAck,setExtentAck]=useState(false);
+ useEffect(()=>{setExtent(null);setExtentAck(false);},[draft?.id,draft?.digest]);
  useEffect(()=>{
   let stopped=false;
   const refresh=()=>api(`/projects/${project.id}/generation`).then((rows:Job[])=>{if(!stopped){setJobs(rows);setJobError('');}}).catch((e:Error)=>{if(!stopped)setJobError(e.message);});
@@ -95,6 +99,23 @@ export default function NetworkPreparation({project,busy,caps,act,onAccepted}:Pr
    <h3>Validation and acceptance</h3>
    {!draft?<Empty icon={ShieldCheck} title="Review before acceptance">Both input routes create a draft. Review its errors, source labels and warnings before saving an immutable version.</Empty>:<>
     <h4>{draft.name}</h4><div className="validation-counts"><div className={draft.validation.errors.length?'red':'green'}><strong>{draft.validation.errors.length}</strong><span>Blocking errors</span></div><div className="amber"><strong>{draft.validation.warnings.length}</strong><span>Warnings</span></div></div>
+    {!!(draft.geojson as any)?.gauge_model&&draft.validation.errors.length>0&&<>
+     <Notice>The model may extend beyond the selected area. Preview its actual extent and any map-ring repairs before changing the study area. Hydraulic inputs remain unchanged.</Notice>
+     <button className="secondary full" disabled={busy} onClick={()=>act(async()=>{setExtent(await api(`/networks/${draft.id}/extent-review`));setExtentAck(false);})}>Review model extent</button>
+     {extent&&<div className="extent-review-panel">
+      <h4>Proposed study area</h4>
+      <p><strong>{(extent.current_area_m2/1e6).toFixed(3)} → {(extent.area_m2/1e6).toFixed(3)} km²</strong></p>
+      <p>{extent.repairs} map shapes repaired with their areas preserved. Pipe locations, lengths and hydraulic parameters stay at their source values.</p>
+      <Suspense fallback={<p>Loading extent preview…</p>}><ReviewMap boundary={extent.boundary} network={extent.network} editable={false} height="280px"/></Suspense>
+      {extent.validation.errors.length>0?<Notice tone="warning">This preview still has {extent.validation.errors.length} blocking errors. {extent.validation.errors[0]?.message}</Notice>:<>
+       <label className="check-label"><input type="checkbox" checked={extentAck} onChange={e=>setExtentAck(e.target.checked)}/>I have reviewed the map and agree to extend the study area to cover this model.</label>
+       <button className="primary full" disabled={busy||!extentAck} onClick={()=>act(async()=>{
+        const result=await api(`/networks/${draft.id}/extent-review`,{method:'POST',body:JSON.stringify({proposal_digest:extent.proposal_digest,acknowledge_extent_change:extentAck})});
+        setDraft(result.network);setAck(false);await onProjectUpdated();
+       })}>Apply reviewed extent</button>
+      </>}
+     </div>}
+    </>}
     {draft.validation.errors.length>0&&<div className="validation-messages errors">{draft.validation.errors.map((issue,i)=><div key={i}><strong>{issue.element}</strong><p>{issue.message}</p></div>)}</div>}
     <div className="validation-messages">{draft.validation.warnings.map((issue,i)=><div key={i}><strong>{issue.element}</strong><p>{issue.message}</p></div>)}</div>
     <label className="check-label"><input type="checkbox" checked={ack} onChange={e=>setAck(e.target.checked)}/>I have reviewed the source assumptions and validation warnings.</label>

@@ -13,9 +13,11 @@ def main():
         with engine.begin() as conn:
             conn.execute(text('CREATE EXTENSION IF NOT EXISTS postgis'))
             Base.metadata.create_all(conn)
+            from .db_schema import upgrade_catchment_geometry
+            upgrade_catchment_geometry(conn)
             conn.execute(text('CREATE TABLE IF NOT EXISTS gauge_schema_versions (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())'))
-            conn.execute(text('INSERT INTO gauge_schema_versions(version) VALUES (1),(2) ON CONFLICT DO NOTHING'))
-        print('Gauge schema version 2 ready (PostgreSQL/PostGIS).')
+            conn.execute(text('INSERT INTO gauge_schema_versions(version) VALUES (1),(2),(3) ON CONFLICT DO NOTHING'))
+        print('Gauge schema version 3 ready (PostgreSQL/PostGIS).')
     else:
         from .main import email,password
         address=email(args.email or input('Email: '));secret=getpass.getpass('New password (12+ characters): ')

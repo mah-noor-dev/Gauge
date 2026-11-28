@@ -39,7 +39,15 @@ export default function MapView(props:Props){
    const c=C.Color.fromCssColorString(colours[props.statuses?.[p.id]||'']||'#148b9c');let entity:C.Entity;
    if(g.type==='Point'){entity=v.entities.add({id:p.id,position:C.Cartesian3.fromDegrees(...g.coordinates as [number,number]),point:{pixelSize:p.kind==='outfall'?13:10,color:c,outlineColor:C.Color.WHITE,outlineWidth:2,disableDepthTestDistance:Number.POSITIVE_INFINITY},label:{text:p.id,font:'11px sans-serif',pixelOffset:new C.Cartesian2(0,-20),fillColor:C.Color.fromCssColorString('#173d4b'),showBackground:true,backgroundColor:C.Color.WHITE.withAlpha(.85),disableDepthTestDistance:Number.POSITIVE_INFINITY}});}
    else if(g.type==='LineString'){entity=v.entities.add({id:p.id,polyline:{positions:C.Cartesian3.fromDegreesArray(g.coordinates.flatMap((p:any)=>p.slice(0,2))),width:4,material:c}});}
-   else if(g.type==='Polygon'){entity=v.entities.add({id:p.id,polygon:{hierarchy:C.Cartesian3.fromDegreesArray(g.coordinates[0].flatMap((p:any)=>p.slice(0,2))),material:C.Color.fromCssColorString('#36aa9d').withAlpha(.1),outline:true,outlineColor:C.Color.fromCssColorString('#8ccdc5')}});}
+   else if(g.type==='Polygon'||g.type==='MultiPolygon'){
+    const polygons=g.type==='MultiPolygon'?g.coordinates:[g.coordinates];
+    for(let part=0;part<polygons.length;part++){
+     const rings=polygons[part];
+     const hierarchy=new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(rings[0].flatMap((q:any)=>q.slice(0,2))),rings.slice(1).map((hole:any)=>new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(hole.flatMap((q:any)=>q.slice(0,2))))));
+     const polygonEntity=v.entities.add({id:part===0?p.id:p.id+'#part'+part,polygon:{hierarchy,material:C.Color.fromCssColorString('#36aa9d').withAlpha(.1),outline:true,outlineColor:C.Color.fromCssColorString('#8ccdc5')}});
+     (polygonEntity as any).gaugeFeature=f;
+    }continue;
+   }
    else continue;
    (entity as any).gaugeFeature=f;
   }v.scene.requestRender();

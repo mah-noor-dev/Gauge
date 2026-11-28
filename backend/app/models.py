@@ -95,7 +95,7 @@ class Catchment(Record, Base):
     network_id: Mapped[str] = mapped_column(ForeignKey('network_versions.id'), index=True)
     asset_key: Mapped[str] = mapped_column(String(64))
     outlet_node_id: Mapped[str] = mapped_column(ForeignKey('nodes.id'))
-    geom = mapped_column(Geometry('POLYGON', srid=4326))
+    geom = mapped_column(Geometry('MULTIPOLYGON', srid=4326))
     properties: Mapped[dict] = mapped_column(JSONB)
     source_label: Mapped[str] = mapped_column(String(30), default='Imported')
 
