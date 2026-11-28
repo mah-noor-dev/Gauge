@@ -92,3 +92,12 @@ Generation has now completed on the target Windows laptop. Its supplied model wa
 5. Review the remaining estimated-data and hydraulic warnings, tick their acknowledgement, then choose **Accept network version**. Save a clearly labelled rainfall load and run a full capacity check.
 
 Ali should next review estimated outfall locations, elevation/building coverage, source datum and the non-positive slope warnings before drawing engineering conclusions. Noor should record the target-laptop map/validation/restart screenshots. AI/ML and intervention work remains pending; do not describe this increment as completion of the full FYP.
+
+
+## Frontend readability update: 0.4.2
+
+The teal/white theme is retained. The map now starts with node labels and catchment fills hidden; labels are shown for selected assets, with optional close-up labels. It provides asset search/zoom, selection highlighting, a muted street basemap, fullscreen control and separated layer controls. Multipart catchments and map attribution remain supported. The map renderer uses the display pixel ratio instead of the previous browser-recommended pixel ratio.
+
+Results now place the network map and element chart in separate wide sections. Four summary cards, time playback/reset/speed controls, a selected-asset inspector, depth references and numeric time axes improve readability. CSV downloads contain the actual plotted samples. Rainfall remains a step profile; engine samples use straight interpolation without smoothing. Historical results fetch their referenced network. Selecting a catchment opens its supported outlet response with an explanatory label.
+
+Load inputs start with a 30-minute simulation and 15-minute rainfall duration; saved revisions retain their values. Basic duration/profile problems appear in minutes before saving. Backend validation and original solver/source data are unchanged. TypeScript/Vite production build passes. Automated browser launch and the available native desktop could not produce a working browser window in this environment, so desktop/mobile visual acceptance, map search/selection/fullscreen, playback and CSV click behavior still require the target laptop. Do not describe those interactions as visually verified.
