@@ -7,6 +7,11 @@ if not os.getenv('DATABASE_URL'):raise SystemExit('Configure DATABASE_URL in .en
 if len(os.getenv('GAUGE_WORKER_TOKEN',''))<24 or 'REPLACE_' in os.getenv('GAUGE_WORKER_TOKEN',''):raise SystemExit('GAUGE_WORKER_TOKEN must contain at least 24 random characters; replace the example placeholder.')
 if not (ROOT/'frontend/dist/index.html').exists():raise SystemExit('Built frontend is missing. Run npm ci and npm run build in frontend/.')
 env=os.environ.copy();env['PYTHONUNBUFFERED']='1'
+# Gauge bundled-wheel environment
+gauge_rasterio_spec=importlib.util.find_spec('rasterio')
+if os.name=='nt' and gauge_rasterio_spec and gauge_rasterio_spec.origin and (Path(gauge_rasterio_spec.origin).parent/'proj_data/proj.db').is_file():
+ for gauge_geo_key in ('PROJ_DATA','PROJ_LIB','GDAL_DATA','GDAL_DRIVER_PATH'):
+  env.pop(gauge_geo_key,None)
 env['GAUGE_API_URL']='http://127.0.0.1:8080'
 subprocess.run([sys.executable,'-m','app.cli','init-db'],cwd=ROOT/'backend',env=env,check=True)
 processes=[]

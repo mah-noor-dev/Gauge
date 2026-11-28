@@ -76,8 +76,19 @@ def generate(boundary, workdir):
     workdir = Path(workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     config = make_config(boundary, workdir, 'generated')
-    model_path, _ = swmmanywhere(config)
+    # Gauge missing-lane compatibility
+    from swmmanywhere.graph_utilities import graphfcns
+    if version('swmmanywhere') != '0.2.4':
+        raise ValueError('This fix requires SWMManywhere 0.2.4.')
+    cover = graphfcns['calculate_streetcover']
+    required = cover.required_edge_attributes
+    try:
+        cover.required_edge_attributes = [x for x in required if x != 'lanes']
+        model_path, _ = swmmanywhere(config)
+    finally:
+        cover.required_edge_attributes = required
     native = convert_generated(model_path, boundary, version('swmmanywhere'))
+    native['gauge_model']['generator']['streetcover_policy'] = 'Missing drive-road lane tags use the generator default of 1 lane; road width remains estimated.'
     files=[]
     for path in sorted(workdir.rglob('*')):
         if not path.is_file() or path.name in ['result.json','request.json','worker.log']:
