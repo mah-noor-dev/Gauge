@@ -1,4 +1,4 @@
-import os,subprocess,sys,time,urllib.request,webbrowser
+import os,subprocess,sys,time,urllib.request,webbrowser,importlib.util
 from pathlib import Path
 from dotenv import load_dotenv
 ROOT=Path(__file__).resolve().parents[1]
@@ -13,6 +13,9 @@ processes=[]
 try:
  processes.append(subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8080'],cwd=ROOT/'backend',env=env))
  processes.append(subprocess.Popen([sys.executable,'-m','app.worker'],cwd=ROOT/'backend',env=env))
+ if importlib.util.find_spec('swmmanywhere') is not None:
+  processes.append(subprocess.Popen([sys.executable,'-m','app.generation_worker'],cwd=ROOT/'backend',env=env))
+ else:print('Network generation unavailable: install backend/requirements-generation.txt to enable it.',flush=True)
  for _ in range(50):
   if any(p.poll() is not None for p in processes):raise SystemExit('A service stopped during startup. Check the error above.')
   try:

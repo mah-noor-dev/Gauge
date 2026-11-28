@@ -1,0 +1,71 @@
+# Gauge: current implementation and continuation through 10 December
+
+Updated 28 November 2026. Baseline: `f3c0f6d09a112d88113800d7aef2954b18391a04` from `mah-noor-dev/Gauge`. Work branch: `feature/dec10-core`.
+
+This handover records implemented and verified work. It does not declare the whole 10 December milestone complete or assign an unsupported FYP completion percentage.
+
+## Ownership
+
+| Member | Primary ownership | Shared review |
+| --- | --- | --- |
+| Mah Noor | React/TypeScript/Cesium frontend, user journeys, AI and ML modules | API contracts, source labels, results interpretation, acceptance evidence |
+| Ali Hassan | FastAPI, database/migrations, import/validation, SWMManywhere, SWMM worker and scenario/optimization backend | API contracts, numerical checks, integration and release |
+
+The current increment spans both members' areas. The primary owner of each next task maintains its branch, verification notes and partner handover.
+
+## Implemented in this increment
+
+- Native self-contained SWMM `.inp` upload and engine validation. Supports junctions, storage, outfalls, circular pipes and rectangular open channels; retains supported source hydraulic sections rather than rebuilding them from map lengths.
+- Declared source CRS transformation, explicit schematic display placement, six SWMM flow-unit conventions, foot/metre and rainfall unit conversion. Stable IDs retain separate SWMM namespaces.
+- Storage-node inflow attachment and SI result conversion; native round-trip and actual engine comparisons. Missing catchment polygons remain absent while declared hydraulic areas are preserved.
+- A distinct frontend **Network preparation** page with import/generation choices, source assumptions, CRS selection, warning review, acceptance, persistent generation history and cancellation.
+- Generation database jobs, authenticated claim/progress/complete contracts, attempt tokens, heartbeat expiry, cancellation, stale-study-area rejection and manual draft acceptance. Project deletion cancels active generation.
+- A pinned SWMManywhere 0.2.4 adapter and supervised child-process worker. Generator default file rainfall is removed explicitly; users must save a Gauge load. Source artifacts, original input and hashes are retained privately; generated assets remain **Estimated**.
+- Additive schema version 2, native/Docker startup integration and a GitHub Actions workflow for pure tests, real database/API/worker integration and frontend build.
+
+## Verification and limits
+
+See `VERIFICATION.md` for exact counts and scope. Real PostgreSQL/PostGIS, HTTP and a separate hydraulic worker were used. The generation queue completion contract uses explicitly synthetic fixture output; it is not a live Lahore success claim.
+
+An actual SWMManywhere run with upstream cached Andorra inputs completed. Conversion resolved the source CRS, engine-checked the generated model, and validated 812 nodes, 786 links and 649 catchments. Validation found 304 blocking geometry/extent errors against that cached study boundary. The model remains unsuitable for acceptance without resolving its extent. It is neither a Lahore dataset nor calibrated drainage data.
+
+A small Lahore candidate bounding box `[74.273,31.469,74.279,31.474]` was attempted. The elevation download failed certificate-chain validation in this environment. No surveyed location name, real underground infrastructure or completed Lahore pilot is claimed. Certificate verification has not been disabled. Retry the provider path on the target machine with its proper trust configuration, retain diagnostics, and investigate provider errors before declaring generation ready.
+
+Headless browser visual verification was blocked by the execution environment's Unix-socket restriction. Frontend type/build verification passed; authenticated visual checks remain to be done on the laptop. Windows startup and Docker image builds have not been executed here. Native import supports at most 1,500 nodes and 5,000 assets; GIS reconstruction remains limited to 500 nodes. These limits are not performance benchmark results.
+
+## Immediate laptop continuation
+
+1. Integrate the supplied branch into the existing repository; keep local `.env`, database and data directories private and intact. Inspect `git status` before switching branches.
+2. Run `Start-Gauge.cmd`. Native mode now needs Python 3.12, Node.js 22+, PostgreSQL/PostGIS and Internet for the first generation dependency installation. Docker mode builds separate runtime and generation images.
+3. Import `examples/reference_network.geojson` with its matching study area; review/accept and run the saved-load workflow. For `.inp`, use a genuine completed-run export or another permitted self-contained model and declare its actual CRS. A schematic model must use the explicit schematic option.
+4. Inspect desktop and narrow-window layouts: source tabs, source units, validation errors, disabled acceptance, warning acknowledgement, generation history and cancellation. Record actual outcomes in the verification log.
+5. Retry a compact Lahore area with the generation worker online. Retain source files/logs. Investigate extent and outfall diagnostics; do not silently clip the hydraulic model or invent an underground network. A draft with blocking errors must remain unaccepted.
+
+## Remaining work to the 10 December checkpoint
+
+Dates are work targets, not records of completion. Both members have stated 4–6 focused hours per day.
+
+| Target | Ali | Mah Noor | Exit evidence |
+| --- | --- | --- | --- |
+| 29–30 Nov | Resolve target-machine downloads; verify actual source CRS, source extents and outfall placement on one small Lahore area | Exercise both input journeys on the laptop; fix actionable frontend issues | One app-created generation draft with usable source records, or an explicitly recorded provider blocker; one accepted supplied-model path |
+| 1–2 Dec | Complete generation extent/outfall policy and engineering review; retry first area and inspect another candidate | Display source/quality and review diagnostics clearly; test interrupted/cancelled jobs | Two independent generated cases where source coverage permits; no fake completion or surveyed labels |
+| 3–4 Dec | Agency-data acquisition review; inspect permitted municipal files; validate source units/datums and reconcile import limitations | Complete map inspection, validation/review and retained-selection behavior | Source inventory and actual imported record evidence, or documented unavailability; no invented data |
+| 5–6 Dec | Exercise rainfall and storage/junction inflow on accepted native and generated models; review routing/runoff diagnostics | Exercise saved loads, run feedback and selected-element results on both paths | Stored successful real engine runs and different outputs for different saved loads |
+| 7–8 Dec | Resolve failures; preserve source/run hashes and engine settings; check cancellation/restart behavior | End-to-end browser review of project, source, load, run, result and history journeys | Repeatable application workflow with clear failures and no partial-success publication |
+| 9–10 Dec | Review capacity interpretation and exports; prepare the intervention/scenario persistence contract | Review chart/map/report consistency; define AI proposal schema and ML input/label plan without claiming trained models | Reproducible baseline assessment, verification log and agreed 11–20 Dec backlog |
+
+Agency data may arrive late. Open-data estimated cases and permitted engineering reference models can validate software behavior; they cannot establish the accuracy of Lahore's actual underground system. The detailed data strategy is in `DATA_SOURCES.md`.
+
+## Git collaboration
+
+- `main` holds the reviewed working baseline. Start one branch per task from updated `main`: for example `feature/noor-network-review` or `feature/ali-lahore-generation`.
+- Before work: `git switch main`, `git pull --ff-only`, then `git switch -c feature/your-task`. Keep unfinished changes on their existing branch before switching.
+- Make focused commits and push your branch. Open a pull request with changed behavior, actual verification and known gaps. Partner review is useful, but does not replace engine/data validation.
+- Merge only passing changes. Both members then update `main`. Do not concurrently edit a shared schema/API contract without agreeing the shape first.
+- Noor owns `frontend/src/pages/NetworkPreparation.tsx`; Ali owns generation/import services. Shared components, `models.py` and API changes require coordinated edits. New pages should remain modular rather than increasing the main screen file.
+- Keep `.env`, credentials, virtual environments, node modules, builds, generated source downloads, run artifacts and restricted municipal files out of Git. Include only small permitted fixtures with source/assumption notes.
+- Update this handover and `IMPLEMENTATION_STATUS.md` in the same PR as material behavior changes. Do not mark planned work as done.
+
+## After the baseline is stable
+
+Persist intervention/scenario revisions, translate pipe-enlargement scenarios into real SWMM inputs, compare runs under the same load/solver, and retain lineage. Then implement validated AI proposals and grouped ML training/evaluation using simulator-produced labels. These modules remain pending; placeholders are not completed AI/ML functionality.

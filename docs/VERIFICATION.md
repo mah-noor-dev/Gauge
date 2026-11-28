@@ -1,14 +1,15 @@
 # Gauge verification record
 
-Date: 15 November 2026. Environment: Linux, 64-bit Python 3.12, PostgreSQL 17.11, PostGIS 3.5.2. These are checks of the supplied increment, not proof of calibrated real-world accuracy.
+Updated: 28 November 2026. Environment: Linux, 64-bit Python 3.12.14, PostgreSQL 17.12, PostGIS 3.5.2. Baseline verification was originally recorded on 15 November. These are checks of the supplied increment, not proof of calibrated real-world accuracy.
 
 ## Results
 
 - Frontend: TypeScript no-emit check and Vite production build passed. Cesium is loaded in a separate map chunk; a large-map-chunk build warning remains.
-- Domain and numerical adapter: 7 tests passed, including invalid geometry, import errors, units, profile ordering/integration, subsecond rejection and actual overloaded SWMM behavior.
-- Real-service integration: 35 checks passed using a fresh isolated PostgreSQL/PostGIS database, real HTTP API and separate PySWMM worker. No mock or browser-only persistence was used.
-- The generated two-page capacity PDF was rendered and visually checked after font and table-wrap corrections.
-- Browser: sign-in layout and registration-form transition inspected on desktop. Authenticated dashboard/map/result screens were not visually exercised in the browser; their APIs and numerical workflow were exercised through the integration suite.
+- Domain, native import and generation adapter: 18 tests passed. Coverage includes baseline validation/engine behavior, native hydraulic round-trip, LPS/CFS conversions, storage, separate source namespaces, declared CRS, explicit schematic placement, absent catchment polygons, external-file rejection, unsupported objects, generator rain sanitization and isolated SWMM rejection of invalid references.
+- Baseline real-service integration: 35 checks passed again using a fresh isolated PostgreSQL/PostGIS database, real HTTP API and separate PySWMM worker. No mock or browser-only persistence was used.
+- Native/generation HTTP integration: 18 additional checks passed with real PostgreSQL/PostGIS and a separate hydraulic worker. Completion of the generation queue is exercised using explicitly synthetic contract input; it does not claim live Lahore generation.
+- The baseline capacity PDF render was checked in the earlier handover; the current real-service suite also verifies a newly exported genuine PDF.
+- Browser: current headless launch was blocked by this environment’s Unix-socket restriction. Authenticated import/generation screens have not been visually verified. Their production build and APIs passed; target-laptop visual checks remain.
 - Windows scripts: included with Windows line endings; not executed on the target Windows laptop.
 - Docker: Compose YAML parsed; image build/container startup not run because this execution environment has no Docker engine.
 
@@ -61,8 +62,18 @@ The reference inputs are synthetic engineering fixtures, not measured municipal 
 
 ## Not verified in this handover
 
-External SMTP delivery, detailed terrain/building services, Windows/Docker execution, calibrated engineering defaults, 500-node/24-hour performance target, multi-user load/security assessment, production HTTPS hosting, and scheduled backup/restoration. Intervention, comparison, estimated-generation and AI/ML services remain pending as recorded in the requirement matrix.
+External SMTP delivery, detailed terrain/building services, Windows/Docker execution, calibrated engineering defaults, 500-node/24-hour performance target, multi-user load/security assessment, production HTTPS hosting, and scheduled backup/restoration. Intervention, comparison and AI/ML services remain pending. Estimated generation has an implemented adapter and durable UI/API queue, with live Lahore downloads and usable pilot acceptance still blocked/pending as recorded in the requirement matrix.
 
 ## Reproduce
 
 Run the domain suite using the instructions in README.md. For integration, create a fresh isolated PostgreSQL/PostGIS test database, start the API and worker against it, set DATABASE_URL and GAUGE_ALLOW_TEST_MUTATIONS=1 explicitly, then run backend/tests/integration_check.py. This suite creates and mutates test-only accounts/projects.
+
+## Native/generation integration evidence
+
+The 18 additional HTTP checks cover Estimated acknowledgement; duplicate active jobs; queued/running cancellation; exclusive claim; attempt-token enforcement; no cancelled-success publication; lease expiry; stale-area invalidation; native upload/validation/acceptance/spatial persistence; native model execution through the real worker; canonical IDs and SI flow; generated draft review; retained Estimated labels; project-deletion cancellation; and internal-worker authentication. The lock-order fix was followed by another successful run of this suite.
+
+## Actual generator probes
+
+- SWMManywhere 0.2.4 completed its actual pipeline using upstream cached Andorra sources. The adapter resolved its node CRS and engine-checked the sanitized native model. Validation recorded 812 nodes, 786 links and 649 catchments and rejected 304 geometry/extent errors. This is generation/adapter evidence, not an accepted pilot or a Lahore dataset.
+- A Lahore candidate bounding box `[74.273,31.469,74.279,31.474]` was attempted through the real provider path. NASADEM remote-raster access failed TLS certificate-chain validation in this environment. No successful Lahore model is claimed and TLS validation has not been disabled.
+- Windows launcher and Docker build remain unexecuted. Compose/workflow YAML and Python compilation were checked locally; the GitHub-hosted Actions job must still run after pushing.
