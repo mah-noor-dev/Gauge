@@ -69,3 +69,7 @@ Agency data may arrive late. Open-data estimated cases and permitted engineering
 ## After the baseline is stable
 
 Persist intervention/scenario revisions, translate pipe-enlargement scenarios into real SWMM inputs, compare runs under the same load/solver, and retain lineage. Then implement validated AI proposals and grouped ML training/evaluation using simulator-produced labels. These modules remain pending; placeholders are not completed AI/ML functionality.
+
+## Target-laptop update: Windows projection conflict
+
+Windows startup, source screen and saved Lahore area (0.316 km²) were observed on the target laptop. The first generation job reached elevation reprojection and failed because it picked up the separate PostGIS installation's incompatible PROJ database. A process-local bootstrap fix is included with two regression checks; no PostgreSQL reinstall or global environment edit is needed. Apply the fix, restart Gauge, and submit a new generation attempt in the same saved project. The previous failed job remains in history. Native Windows retry and a complete accepted Lahore case are still pending.
