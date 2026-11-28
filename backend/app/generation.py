@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from importlib.metadata import version
 
@@ -10,6 +11,28 @@ from shapely.geometry import shape
 
 from . import domain
 from .swmm_input import parse_swmm, georeference, sections, render_sections
+
+STREETCOVER_POLICY = 'Missing OSM lane tags use SWMManywhere defaults: 1 lane for drive roads, 0 for other network types. Road widths and imperviousness remain estimated.'
+
+
+@contextmanager
+def streetcover_compatibility():
+    """Honor 0.2.4's existing optional-lane calculation without bypassing geometry.
+
+    The function already uses data.get('lanes', 1), but its declared contract
+    rejects an entire area if no road has a lane tag. Scope the correction to
+    this generation call; source tags and calculation remain untouched.
+    """
+    from swmmanywhere.graph_utilities import graphfcns
+    if version('swmmanywhere') != '0.2.4':
+        raise ValueError('Review the streetcover compatibility adapter before changing SWMManywhere version.')
+    function = graphfcns['calculate_streetcover']
+    required = function.required_edge_attributes
+    function.required_edge_attributes = [name for name in required if name != 'lanes']
+    try:
+        yield
+    finally:
+        function.required_edge_attributes = required
 
 
 def make_config(boundary, base_dir, project):
@@ -76,8 +99,10 @@ def generate(boundary, workdir):
     workdir = Path(workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     config = make_config(boundary, workdir, 'generated')
-    model_path, _ = swmmanywhere(config)
+    with streetcover_compatibility():
+        model_path, _ = swmmanywhere(config)
     native = convert_generated(model_path, boundary, version('swmmanywhere'))
+    native['gauge_model']['generator']['streetcover_policy'] = STREETCOVER_POLICY
     files=[]
     for path in sorted(workdir.rglob('*')):
         if not path.is_file() or path.name in ['result.json','request.json','worker.log']:
@@ -89,7 +114,8 @@ def generate(boundary, workdir):
         files.append({'name':str(path.relative_to(workdir)), 'size_bytes':path.stat().st_size, 'sha256':digest.hexdigest()})
     return {'network':native, 'manifest':{'generator':'SWMManywhere','version':version('swmmanywhere'),
         'bbox':config['bbox'], 'run_model':False, 'input_sources':['OpenStreetMap streets/waterways','NASADEM elevation','global building footprints'],
-        'source_quality':'Open data coverage and estimated hydraulic parameters require review', 'files':files}}
+        'source_quality':'Open data coverage and estimated hydraulic parameters require review',
+        'streetcover_policy':STREETCOVER_POLICY, 'files':files}}
 
 
 def main():
