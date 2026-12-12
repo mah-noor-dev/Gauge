@@ -20,7 +20,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import shape, MultiPolygon
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from .models import User, AuthSession, ResetToken, Project, Network, Node, Link, Catchment, Load, Run, GenerationJob, Artifact, Audit, SessionLocal, get_db, now, uid
+from .models import User, AuthSession, ResetToken, Project, Network, Node, Link, Catchment, Load, Run, GenerationJob, Artifact, Audit, Scenario, ScenarioRevision, SessionLocal, get_db, now, uid
 from . import domain
 
 STORE = Path(os.getenv('GAUGE_DATA_DIR', './data')).resolve()
@@ -88,6 +88,7 @@ class LoadDraft(Strict):
 class RunDraft(Strict):
     network_id: str
     load_id: str
+    scenario_revision_id: str | None = None
 
 def sha(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -154,7 +155,7 @@ def load_view(l):
     return {'id':l.id,'name':l.name,'revision':l.revision,'network_id':l.network_id,'payload':l.payload,'digest':l.digest,'created_at':l.created_at.isoformat()}
 
 def run_view(r):
-    return {'id':r.id,'network_id':r.network_id,'load_id':r.load_id,'state':r.state,'progress':r.progress,'manifest':r.manifest,'summary':r.summary,'error':r.error,'created_at':r.created_at.isoformat(),'finished_at':r.finished_at.isoformat() if r.finished_at else None}
+    return {'id':r.id,'network_id':r.network_id,'baseline_network_id':r.baseline_version_id,'scenario_revision_id':r.scenario_revision_id,'load_id':r.load_id,'state':r.state,'progress':r.progress,'manifest':r.manifest,'summary':r.summary,'error':r.error,'created_at':r.created_at.isoformat(),'finished_at':r.finished_at.isoformat() if r.finished_at else None}
 
 @app.get('/api/v1/health')
 def health(db: Session = Depends(get_db)):
@@ -399,14 +400,21 @@ def start_run(pid:str,data:RunDraft,u:User=Depends(actor),db:Session=Depends(get
     if not WORKER_TOKEN:raise HTTPException(503,'Simulation worker is not configured. Set GAUGE_WORKER_TOKEN and start the worker.')
     n=network_owned(db,u,data.network_id);l=db.get(Load,data.load_id)
     if n.project_id!=pid or n.status!='ACCEPTED' or not l or l.project_id!=pid or l.network_id!=n.id:raise ValueError('Run requires an accepted network and a load pinned to that network.')
+    baseline=n;revision=None
+    if data.scenario_revision_id:
+        # BR-7: a scenario runs its effective network under a load pinned to its own baseline.
+        revision=db.get(ScenarioRevision,data.scenario_revision_id);sc=db.get(Scenario,revision.scenario_id) if revision else None
+        if not sc or sc.project_id!=pid or sc.deleted_at:raise HTTPException(404,'Scenario revision not found.')
+        if sc.baseline_version_id!=n.id:raise ValueError('Choose a load saved on this scenario\'s baseline network.')
+        n=db.get(Network,revision.effective_network_id)
     if l.payload['rainfall'] and not any(f['properties']['kind']=='catchment' for f in n.payload['features']):raise ValueError('Rainfall runs require catchments with runoff parameters. Add catchments or use point inflow.')
     if db.scalar(select(func.count(Run.id)).where(Run.project_id==pid,Run.state.in_(['QUEUED','RUNNING','CANCELLING'])))>=3:raise HTTPException(429,'This project already has three pending runs.')
-    manifest={'application_version':VERSION,'network_id':n.id,'network_version':n.version,'network_hash':n.digest,'load_id':l.id,'load_hash':l.digest,'source_note':n.source_note,'units':l.payload['units'],'adapter_version':'gauge-swmm-0.3','metric_policy':'depth_90pct_surcharge_or_flooding_v1','assumptions':{'conduit_offsets_m':0,'catchment_pct_zero_imperv':25,'catchment_routing':'OUTLET','outfalls':'FREE','report_interval_s':60,'ponding':'disabled'},'estimated_output':True}
+    manifest={'application_version':VERSION,'network_id':n.id,'network_version':baseline.version,'baseline_network_id':baseline.id,'scenario':({'scenario_id':revision.scenario_id,'revision':revision.revision,'revision_id':revision.id,'content_hash':revision.content_hash} if revision else None),'network_hash':n.digest,'load_id':l.id,'load_hash':l.digest,'source_note':n.source_note,'units':l.payload['units'],'adapter_version':'gauge-swmm-0.3','metric_policy':'depth_90pct_surcharge_or_flooding_v1','assumptions':{'conduit_offsets_m':0,'catchment_pct_zero_imperv':25,'catchment_routing':'OUTLET','outfalls':'FREE','report_interval_s':60,'ponding':'disabled'},'estimated_output':True}
     if 'gauge_model' in n.payload:
         native=n.payload['gauge_model']
         manifest.update(adapter_version='gauge-native-swmm-0.4',original_input_sha256=native['input_sha256'],source_flow_units=native['flow_units'],spatial_quality=native['spatial_quality'],assumptions={'hydraulic_parameters':'preserved from original model','load_policy':'Gauge rainfall and inflows replace source loads','routing':native['options'].get('FLOW_ROUTING'),'solver_output_units':'converted to SI'})
-    r=Run(project_id=pid,network_id=n.id,load_id=l.id,manifest=manifest)
-    db.add(r);db.flush();audit(db,u,'run.queued',pid,run_id=r.id);db.commit();return run_view(r)
+    r=Run(project_id=pid,network_id=n.id,load_id=l.id,manifest=manifest,baseline_version_id=baseline.id,scenario_revision_id=revision.id if revision else None)
+    db.add(r);db.flush();audit(db,u,'run.queued',pid,run_id=r.id,scenario_revision_id=r.scenario_revision_id);db.commit();return run_view(r)
 
 @app.get('/api/v1/projects/{pid}/runs')
 def runs(pid:str,u:User=Depends(actor),db:Session=Depends(get_db)):
@@ -543,6 +551,8 @@ from .model_review_routes import register_model_review_routes
 register_model_review_routes(app,actor,owned,network_owned,audit,network_view,project_view)
 from .scenario_routes import register_scenario_routes
 register_scenario_routes(app,actor,admin,audit)
+from .scenario_routes import register_scenario_engine_routes
+register_scenario_engine_routes(app,actor,owned,network_owned,audit)
 
 # Built React client is served from the same origin for native and container runs.
 FRONTEND=Path(__file__).resolve().parents[2]/'frontend'/'dist'
