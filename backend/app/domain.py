@@ -9,8 +9,8 @@ from shapely.geometry import shape, mapping, LineString
 from pyproj import Geod
 
 GEOD = Geod(ellps='WGS84')
-FIELDS = ['id', 'kind', 'longitude', 'latitude', 'invert_m', 'max_depth_m', 'from_node', 'to_node', 'diameter_m', 'roughness', 'width_m', 'depth_m', 'outlet_node', 'impervious_pct', 'slope_pct', 'n_imperv', 'n_perv', 'dstore_imperv_mm', 'dstore_perv_mm', 'horton_max_mm_h', 'horton_min_mm_h', 'horton_decay_h', 'horton_dry_days']
-KINDS = {'node':'junction','junction':'junction','outfall':'outfall','pipe':'pipe','conduit':'pipe','channel':'channel','catchment':'catchment'}
+FIELDS = ['id', 'kind', 'longitude', 'latitude', 'invert_m', 'max_depth_m', 'from_node', 'to_node', 'diameter_m', 'roughness', 'width_m', 'depth_m', 'outlet_node', 'impervious_pct', 'slope_pct', 'n_imperv', 'n_perv', 'dstore_imperv_mm', 'dstore_perv_mm', 'horton_max_mm_h', 'horton_min_mm_h', 'horton_decay_h', 'horton_dry_days', 'storage_area_m2']
+KINDS = {'node':'junction','junction':'junction','outfall':'outfall','pipe':'pipe','conduit':'pipe','channel':'channel','catchment':'catchment','storage':'storage'}
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()).hexdigest()
@@ -98,15 +98,18 @@ def validate_network(raw, field_mapping, area, source_note):
             ids.add(key)
             kind = KINDS.get(str(v.get('kind') or '').lower().strip())
             if not kind:
-                raise ValueError('kind: supported types are junction, outfall, pipe, channel and catchment.')
+                raise ValueError('kind: supported types are junction, storage, outfall, pipe, channel and catchment.')
             props = {'id':key,'kind':kind,'source_label':'Imported','source_note':source_note}
             g = f.get('geometry')
-            if kind in ['junction','outfall']:
+            if kind in ['junction','storage','outfall']:
                 if g is None:
                     g = {'type':'Point','coordinates':[num(v['longitude'],'longitude',-180,180),num(v['latitude'],'latitude',-90,90)]}
                 geom = geometry(g, 'Point')
                 props['invert_m'] = num(v['invert_m'],'invert_m',-500,9000)
-                props['max_depth_m'] = num(v['max_depth_m'],'max_depth_m',0.01,100) if kind == 'junction' else 0.0
+                props['max_depth_m'] = num(v['max_depth_m'],'max_depth_m',0.01,100) if kind in ['junction','storage'] else 0.0
+                if kind == 'storage':
+                    # Prismatic storage: constant plan area over its depth (SWMM FUNCTIONAL, A=0, B=0, C=area).
+                    props['storage_area_m2'] = num(v['storage_area_m2'],'storage_area_m2',1,1000000)
                 nodes[key] = {'type':'Feature','geometry':mapping(geom),'properties':props}
             elif kind in ['pipe','channel']:
                 props.update(from_node=str(v['from_node'] or ''),to_node=str(v['to_node'] or ''),roughness=num(v['roughness'],'roughness',0.005,0.3))

@@ -20,7 +20,7 @@ def build_input(network,load):
     if 'gauge_model' in network:
         from .swmm_input import build_native
         return build_native(network,load)
-    features=network['features'];nodes=[f['properties'] for f in features if f['properties']['kind'] in ['junction','outfall']];links=[f['properties'] for f in features if f['properties']['kind'] in ['pipe','channel']];catchments=[f['properties'] for f in features if f['properties']['kind']=='catchment']
+    features=network['features'];nodes=[f['properties'] for f in features if f['properties']['kind'] in ['junction','storage','outfall']];links=[f['properties'] for f in features if f['properties']['kind'] in ['pipe','channel']];catchments=[f['properties'] for f in features if f['properties']['kind']=='catchment']
     if len(nodes)>500:raise ValueError('Initial SWMM adapter supports at most 500 nodes per run.')
     end_date,end_time=stamp(load['duration_s'])
     out='[TITLE]\nGauge normalized, versioned drainage model\n'
@@ -28,6 +28,9 @@ def build_input(network,load):
     out+=section('OPTIONS',options)
     out+=section('JUNCTIONS',[[p['id'],p['invert_m'],p['max_depth_m'],0,0,0] for p in nodes if p['kind']=='junction'])
     out+=section('OUTFALLS',[[p['id'],p['invert_m'],'FREE','NO'] for p in nodes if p['kind']=='outfall'])
+    storage=[p for p in nodes if p['kind']=='storage']
+    # Name Elev MaxDepth InitDepth FUNCTIONAL A B C SurDepth Fevap: area = A*d^B + C, i.e. constant plan area.
+    if storage:out+=section('STORAGE',[[p['id'],p['invert_m'],p['max_depth_m'],0,'FUNCTIONAL',0,0,p['storage_area_m2'],0,0] for p in storage])
     out+=section('CONDUITS',[[p['id'],p['from_node'],p['to_node'],round(p['length_m'],5),p['roughness'],0,0,0,0] for p in links])
     out+=section('XSECTIONS',[[p['id'],'CIRCULAR',p['diameter_m'],0,0,0,1] if p['kind']=='pipe' else [p['id'],'RECT_OPEN',p['depth_m'],p['width_m'],0,0,1] for p in links])
     if catchments and load['rainfall']:
@@ -57,7 +60,7 @@ def build_input(network,load):
     if rows:out+=section('TIMESERIES',rows)
     out+=section('REPORT',[['INPUT','NO'],['CONTROLS','NO'],['SUBCATCHMENTS','ALL'],['NODES','ALL'],['LINKS','ALL']])
     out+=section('MAP',[['UNITS','DEGREES']])
-    out+=section('COORDINATES',[[f['properties']['id'],*f['geometry']['coordinates'][:2]] for f in features if f['properties']['kind'] in ['junction','outfall']])
+    out+=section('COORDINATES',[[f['properties']['id'],*f['geometry']['coordinates'][:2]] for f in features if f['properties']['kind'] in ['junction','storage','outfall']])
     out+=section('VERTICES',[[f['properties']['id'],*c[:2]] for f in features if f['properties']['kind'] in ['pipe','channel'] for c in f['geometry']['coordinates'][1:-1]])
     out+=section('POLYGONS',[[f['properties']['id'],*c[:2]] for f in features if f['properties']['kind']=='catchment' for c in f['geometry']['coordinates'][0]])
     return out

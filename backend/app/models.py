@@ -66,6 +66,10 @@ class Network(Record, Base):
     validation: Mapped[dict] = mapped_column(JSONB)
     digest: Mapped[str] = mapped_column(String(64))
     source_note: Mapped[str] = mapped_column(Text, default='')
+    # Schema v4: scenario effective networks are separate rows (status SCENARIO,
+    # version NULL) that point back to the immutable accepted baseline (BR-1).
+    parent_version_id: Mapped[str | None] = mapped_column(ForeignKey('network_versions.id'))
+    origin: Mapped[str] = mapped_column(String(20), default='import', server_default='import')
 
 class Node(Record, Base):
     __tablename__ = 'nodes'
@@ -139,6 +143,61 @@ class Run(Record, Base):
     summary: Mapped[dict | None] = mapped_column(JSONB)
     result_key: Mapped[str | None] = mapped_column(String(64))
     error: Mapped[str | None] = mapped_column(Text)
+    # Schema v4: scenario runs record the revision they came from and the
+    # baseline version they share with comparable runs (BR-7).
+    scenario_revision_id: Mapped[str | None] = mapped_column(ForeignKey('scenario_revisions.id'))
+    baseline_version_id: Mapped[str | None] = mapped_column(ForeignKey('network_versions.id'))
+
+class CatalogueVersion(Record, Base):
+    """Published, immutable intervention catalogue (FR-27). Edits create a new version."""
+    __tablename__ = 'catalogue_versions'
+    version_no: Mapped[int] = mapped_column(Integer, unique=True)
+    currency: Mapped[str] = mapped_column(String(3))
+    cost_year: Mapped[int] = mapped_column(Integer)
+    author_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(12), default='PUBLISHED')
+    note: Mapped[str] = mapped_column(Text, default='')
+
+class CatalogueItem(Record, Base):
+    __tablename__ = 'catalogue_items'
+    __table_args__ = (UniqueConstraint('catalogue_version_id', 'type_code'),)
+    catalogue_version_id: Mapped[str] = mapped_column(ForeignKey('catalogue_versions.id'), index=True)
+    type_code: Mapped[str] = mapped_column(String(30))
+    label: Mapped[str] = mapped_column(String(80))
+    target_kind: Mapped[str] = mapped_column(String(20))
+    parameters: Mapped[list] = mapped_column(JSONB)
+    unit_cost: Mapped[float | None] = mapped_column(Float)
+    cost_unit: Mapped[str] = mapped_column(String(20))
+    cost_basis: Mapped[str] = mapped_column(String(40))
+    source_note: Mapped[str] = mapped_column(Text)
+
+class Scenario(Record, Base):
+    __tablename__ = 'scenarios'
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id'), index=True)
+    baseline_version_id: Mapped[str] = mapped_column(ForeignKey('network_versions.id'))
+    name: Mapped[str] = mapped_column(String(120))
+    current_revision: Mapped[int] = mapped_column(Integer, default=1)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+class ScenarioRevision(Record, Base):
+    """Frozen, ordered intervention list. Each apply/remove creates a new revision."""
+    __tablename__ = 'scenario_revisions'
+    __table_args__ = (UniqueConstraint('scenario_id', 'revision'),)
+    scenario_id: Mapped[str] = mapped_column(ForeignKey('scenarios.id'), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    catalogue_version_id: Mapped[str] = mapped_column(ForeignKey('catalogue_versions.id'))
+    effective_network_id: Mapped[str] = mapped_column(ForeignKey('network_versions.id'))
+    interventions: Mapped[list] = mapped_column(JSONB)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    author_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'))
+
+class Comparison(Record, Base):
+    __tablename__ = 'comparisons'
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id'), index=True)
+    baseline_run_id: Mapped[str] = mapped_column(ForeignKey('simulation_runs.id'))
+    scenario_run_ids: Mapped[list] = mapped_column(JSONB)
+    manifest: Mapped[dict] = mapped_column(JSONB)
 
 class Artifact(Record, Base):
     __tablename__ = 'artifacts'
