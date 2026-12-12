@@ -26,9 +26,9 @@ Status records this handover rather than the eventual product. Working means an 
 | FR-20 | Working (backend) | Upstream/downstream nodes, links and catchments by directed connectivity, labelled connectivity-only. Preview highlights changed, upstream and downstream assets on the map. |
 | FR-21 | Working (backend) | Baseline vs up to 4 scenario runs; refuses mismatched baseline, load, policy or non-successful runs with listed reasons (BR-7); network-wide deltas, per-asset better/worse/unchanged/new, cost or Unavailable; saved with input hashes. Compare screen: baseline + up to 4 scenario runs, reasons when refused, network-wide table, per-asset outcome map and table, saved comparisons, PDF download. |
 | FR-22 | Working (backend) | Comparison PDF: shared inputs and hashes, network-wide table, interventions, changed assets, method/limits, reproducibility. Saved inputs/results, run history, audit activity, JSON project export and capacity PDF as before. |
-| FR-23 | Pending | External LLM action generation and clarification. UI has explicit disconnected state. |
-| FR-24 | Pending | Validated, expiring, confirm-once AI proposal persistence. |
-| FR-25 | Pending | Grounded external assistant explanations citing run values. |
+| FR-23 | Working | Plain-language request → one permitted catalogue action via an OpenAI-compatible LLM (default Groq, `GAUGE_LLM_*`). Strict parsing; missing target → question; unsupported → decline listing supported actions; proposal re-validated by the scenario engine. Canal not supported (catalogue). |
+| FR-24 | Working | Proposal shown with parameters (defaults flagged), affected assets highlighted on the map, cost; applied only on Confirm (BR-4) as a new revision; stale-revision guard; commands and confirmations audited. |
+| FR-25 | Working | Explanation from one run's stored values only, citing the run; every number in the AI answer is checked against those values, otherwise a factual summary from stored values is shown. |
 | FR-26 | Pending | Grouped training/evaluation, artifact registry and approved ML inference. UI correctly displays unavailable model. |
 | FR-27 | Partial | Versioned, immutable catalogue (`catalogue_versions`, `catalogue_items`); seed v1 published by `init-db` with no unit costs (shown as unavailable, never 0); `GET /api/v1/catalogue/current`; Admin-only `POST /api/v1/admin/catalogue` publishes a new version and rejects a priced item without a source reference. Admin screen remains. |
 
@@ -82,3 +82,9 @@ Native models are also checked by SWMM in an isolated process before a validatio
 - New pages `frontend/src/pages/Scenarios.tsx` (route `#interventions`, nav "Scenarios") and `frontend/src/pages/ScenarioCompare.tsx` (route `#compare`), styles in `styles/scenarios.css`; old placeholder editor/comparison removed from `main.tsx`.
 - `MapView` accepts an optional `palette` for non-capacity colouring (changed/proposed/upstream/downstream; better/worse/new). `api.ts` surfaces `detail.reasons` from 409 responses.
 - Verified: `npm run build` (TypeScript) passes; pages exercised in a headless browser against real API, PostGIS and worker (create, preview, apply, run, compare, saved comparison, PDF link).
+
+## 12 December 2026 increment (feature/ali-ai-assistant)
+
+- `app/assistant.py`, assistant/explain routes, `pages/Assistant.tsx`; confirmation dialogs for deleting a scenario or removing an intervention.
+- Configure: `GAUGE_LLM_API_KEY` (Groq key) in `.env`; optional `GAUGE_LLM_MODEL` (default `openai/gpt-oss-120b`) and `GAUGE_LLM_BASE_URL`. Without a key the assistant reports "not configured" and everything else works (UC-10 E3).
+- Verification: 59 pure tests pass (same single pre-existing `geopandas` failure); 13 assistant integration checks against a local stand-in model (`tests/fake_llm.py`) plus the 29 scenario and 35 existing checks on real PostGIS + worker; page exercised in a headless browser. A real Groq call must be checked on a machine with internet access.

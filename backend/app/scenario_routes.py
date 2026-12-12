@@ -78,6 +78,24 @@ class InterventionDraft(BaseModel):
 
 class InterventionApply(InterventionDraft):
     expected_revision: int = Field(ge=1)
+    origin: str = Field(default='form', pattern=r'^(form|ai)$')
+
+
+class ChatTurn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    role: str = Field(pattern=r'^(user|assistant)$')
+    content: str = Field(max_length=2000)
+
+
+class AssistantCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    message: str = Field(min_length=2, max_length=1000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
+
+
+class ExplainQuestion(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    question: str = Field(min_length=2, max_length=1000)
 
 
 def register_scenario_engine_routes(app, actor, owned, network_owned, audit):
@@ -214,10 +232,12 @@ def register_scenario_engine_routes(app, actor, owned, network_owned, audit):
         if sc.current_revision != data.expected_revision:
             raise HTTPException(409, f'Scenario changed (now revision {sc.current_revision}). Reload and try again.')
         project, baseline, rev, cat, items, meta = context(db, u, sc)
-        draft = data.model_dump(exclude={'expected_revision'})
+        draft = data.model_dump(exclude={'expected_revision', 'origin'})
         result = run_engine(project, baseline, drafts_of(rev) + [draft], items, meta)
         new = save_revision(db, u, sc, baseline, cat, result, rev.revision + 1)
-        audit(db, u, 'scenario.intervention_applied', sc.project_id, scenario_id=sid, revision=new.revision, type_code=data.type_code)
+        audit(db, u, 'scenario.intervention_applied', sc.project_id, scenario_id=sid, revision=new.revision, type_code=data.type_code, origin=data.origin)
+        if data.origin == 'ai':
+            audit(db, u, 'ai.proposal_confirmed', sc.project_id, scenario_id=sid, revision=new.revision, type_code=data.type_code)
         db.commit()
         return scenario_view(db, sc, True)
 
@@ -236,6 +256,35 @@ def register_scenario_engine_routes(app, actor, owned, network_owned, audit):
         audit(db, u, 'scenario.intervention_removed', sc.project_id, scenario_id=sid, revision=new.revision, type_code=removed['type_code'])
         db.commit()
         return scenario_view(db, sc, True)
+
+    @app.post('/api/v1/scenarios/{sid}/assistant')
+    def assistant_command(sid: str, data: AssistantCommand, u=Depends(actor), db: Session = Depends(get_db)):
+        """FR-23/24: turn a request into a validated proposal. Saves nothing (BR-4)."""
+        from . import assistant as ai
+        sc = scenario_owned(db, u, sid)
+        project, baseline, rev, cat, items, meta = context(db, u, sc)
+        effective = db.get(Network, rev.effective_network_id)
+        full_items = catalogue.view(db, cat)['items']
+        try:
+            reply = ai.chat(ai.command_messages(data.message, [h.model_dump() for h in data.history], full_items, effective.payload, drafts_of(rev)))
+        except ai.AssistantUnavailable as exc:
+            raise HTTPException(503, str(exc))
+        kind, message, proposal, defaulted = ai.parse_command(reply, full_items)
+        out = {'kind': kind, 'message': message, 'based_on_revision': rev.revision, 'proposal': None, 'preview': None, 'defaulted': defaulted}
+        if proposal:
+            try:
+                payload, report, applied = engine.build(baseline.payload, drafts_of(rev) + [proposal], items, meta, project.boundary_json, baseline.source_note)
+            except engine.InterventionError as exc:
+                # The model's proposal breaks a rule: show why, apply nothing.
+                out.update(kind='invalid', message=f'The proposed change was rejected: {exc} Nothing was applied.')
+            else:
+                last = applied[-1]
+                out['proposal'] = {k: last[k] for k in ['type_code', 'targets', 'params']}
+                out['preview'] = {'diff': last['diff'], 'cost': last['cost'], 'affected': engine.affected(payload, last['diff']), 'warnings': report['warnings']}
+        audit(db, u, 'ai.command', sc.project_id, scenario_id=sid, revision=rev.revision, outcome=out['kind'],
+              type_code=(out['proposal'] or {}).get('type_code'))
+        db.commit()
+        return out
 
     @app.get('/api/v1/scenario-revisions/{rev_id}/affected/{index}')
     def affected_components(rev_id: str, index: int, u=Depends(actor), db: Session = Depends(get_db)):
@@ -343,3 +392,41 @@ def register_comparison_routes(app, actor, owned, audit, store, font_dir):
         stream = cmp.pdf(comparison_view(c), project.name, font_dir)
         return StreamingResponse(stream, media_type='application/pdf',
                                  headers={'Content-Disposition': f'attachment; filename="Gauge_Comparison_{cid[:8]}.pdf"'})
+
+
+# ------------------------------------------------------------------ AI explanation (FR-25)
+
+def register_assistant_routes(app, actor, owned, audit, store):
+    import json
+    from . import assistant as ai
+    from .models import Run, Network
+
+    @app.get('/api/v1/assistant/status')
+    def assistant_status(u=Depends(actor)):
+        return ai.status()
+
+    @app.post('/api/v1/runs/{rid}/explain')
+    def explain(rid: str, data: ExplainQuestion, u=Depends(actor), db: Session = Depends(get_db)):
+        run = db.get(Run, rid)
+        if not run:
+            raise HTTPException(404, 'Run not found.')
+        owned(db, u, run.project_id)
+        if run.state != 'SUCCEEDED' or not run.result_key:
+            raise HTTPException(409, 'Explanations need a successful run with stored results.')
+        result = json.loads((store / run.result_key).read_text())
+        kinds = {f['properties']['id']: f['properties']['kind'] for f in db.get(Network, run.network_id).payload['features']}
+        facts = ai.run_facts(run, result, kinds)
+        source, answer, rejected = 'ai', None, []
+        try:
+            reply = ai.chat(ai.explain_messages(data.question, facts))
+            answer = str(reply.get('answer') or '').strip()[:2000] if isinstance(reply, dict) else ''
+            rejected = ai.unsupported_numbers(answer, facts, data.question) if answer else ['empty']
+        except ai.AssistantUnavailable as exc:
+            raise HTTPException(503, str(exc))
+        if not answer or rejected:
+            # BR-5 / FR-25: never pass on a number that is not a stored value.
+            source, answer = 'stored-values', ai.fallback_answer(facts)
+        audit(db, u, 'ai.explanation', run.project_id, run_id=rid, source=source)
+        db.commit()
+        return {'answer': answer, 'run_id': rid, 'source': source, 'facts': facts,
+                'note': 'Simulated estimate from the stored run. Not a safety certification.'}
