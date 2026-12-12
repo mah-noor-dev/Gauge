@@ -338,7 +338,7 @@ def validate_network(pid:str,data:ImportDraft,u:User=Depends(actor),db:Session=D
 @app.get('/api/v1/projects/{pid}/networks')
 def networks(pid:str,u:User=Depends(actor),db:Session=Depends(get_db)):
     owned(db,u,pid)
-    return [network_view(n) for n in db.scalars(select(Network).where(Network.project_id==pid).order_by(Network.created_at.desc()))]
+    return [network_view(n) for n in db.scalars(select(Network).where(Network.project_id==pid,Network.status!='SCENARIO').order_by(Network.created_at.desc()))]
 
 @app.get('/api/v1/networks/{nid}')
 def get_network(nid:str,u:User=Depends(actor),db:Session=Depends(get_db)):
@@ -541,6 +541,8 @@ from .generation_routes import register_generation_routes
 register_generation_routes(app,actor,owned,audit,WORKER_TOKEN)
 from .model_review_routes import register_model_review_routes
 register_model_review_routes(app,actor,owned,network_owned,audit,network_view,project_view)
+from .scenario_routes import register_scenario_routes
+register_scenario_routes(app,actor,admin,audit)
 
 # Built React client is served from the same origin for native and container runs.
 FRONTEND=Path(__file__).resolve().parents[2]/'frontend'/'dist'

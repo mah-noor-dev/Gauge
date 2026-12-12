@@ -21,8 +21,8 @@ Status records this handover rather than the eventual product. Working means an 
 | FR-15 | Working baseline subset | Worst observed element verdict, overflow point count and total integrated overflow volume. |
 | FR-16 | Working baseline subset | Stored depth/flow series, selected-element charts, units and status map on the run's network. |
 | FR-17 | Partial | Play/pause/seek and sampled network status. Rainfall effects and explicit accumulation visuals remain; no 2D flood-surface solver is claimed. |
-| FR-18 | Pending | Immutable baseline-copy scenario persistence and revisions. Editor route exists. |
-| FR-19 | Pending | Persisted intervention placement, catalogue validation and real SWMM translations. Unsaved parameter UI exists. |
+| FR-18 | Pending (schema ready) | Schema v4 adds `scenarios`, `scenario_revisions` and scenario effective networks (`network_versions.status='SCENARIO'`, `parent_version_id`). Create/apply routes remain. |
+| FR-19 | Pending (foundation) | Catalogue v1 holds the 5 supported types with units, defaults and limits. GIS networks now accept `storage` nodes and write a real SWMM `[STORAGE]` section (verified: storage lowers overflow in an actual run). Translators and placement routes remain. |
 | FR-20 | Pending | Scenario graph traversal and affected-component highlight. |
 | FR-21 | Pending | Compatible intervention-run comparison, differences and sourced indicative cost. Comparison route exists. |
 | FR-22 | Partial | Saved inputs/results, run history, audit activity, JSON project export and basic actual-result PDF with hashes/diagnostics/assumptions. Spatial report figure and scenario comparison report remain. |
@@ -30,7 +30,7 @@ Status records this handover rather than the eventual product. Working means an 
 | FR-24 | Pending | Validated, expiring, confirm-once AI proposal persistence. |
 | FR-25 | Pending | Grounded external assistant explanations citing run values. |
 | FR-26 | Pending | Grouped training/evaluation, artifact registry and approved ML inference. UI correctly displays unavailable model. |
-| FR-27 | Pending | Versioned intervention catalogue, sourced costs and registered translators. Admin catalogue area explicitly indicates pending. |
+| FR-27 | Partial | Versioned, immutable catalogue (`catalogue_versions`, `catalogue_items`); seed v1 published by `init-db` with no unit costs (shown as unavailable, never 0); `GET /api/v1/catalogue/current`; Admin-only `POST /api/v1/admin/catalogue` publishes a new version and rejects a priced item without a source reference. Admin screen remains. |
 
 ## Solver contract in this increment
 
@@ -56,3 +56,11 @@ The local launcher serves the built React application and API from one origin. N
 The existing baseline was read from Git commit `f3c0f6d09a112d88113800d7aef2954b18391a04`. The new implementation is isolated on `feature/dec10-core`. This is a verified implementation increment toward the 10 December target, not a statement that every task through that date or 70% of the FYP is complete. See `HANDOVER_DEC10.md` for ownership, outstanding blockers and next work.
 
 Native models are also checked by SWMM in an isolated process before a validation draft is created. Source catchment geometry may be absent; the hydraulic area remains intact and no map polygon is invented. Native model namespaces are retained through stable Gauge asset IDs. Generated model acceptance uses the same validation/acceptance path and never silently clips outfalls or accepts geometry outside the saved area.
+
+## 12 December 2026 increment (feature/ali-scenario-db)
+
+- Schema version 4 (`db/004_scenarios.sql`; applied automatically by `init-db`): scenario, scenario revision, catalogue and comparison tables; `network_versions.parent_version_id/origin`; `simulation_runs.scenario_revision_id/baseline_version_id`. Additive only; existing records keep `origin='import'`.
+- Intervention catalogue seed v1 and read/publish API (see `docs/API_SCENARIOS.md`).
+- GIS import/validation supports `storage` nodes (`storage_area_m2`, prismatic FUNCTIONAL curve); `build_input` writes `[STORAGE]`.
+- Network list excludes scenario effective networks so they never appear as baselines.
+- Verification: pure tests 31 pass (1 pre-existing failure needs the optional generation dependency `geopandas`); real PostGIS: v3 database populated by the previous release upgraded to v4 in place, `init-db` idempotent (no second seed), fresh v4 database passes all 35 HTTP/worker integration checks; catalogue endpoints checked over HTTP (user read, non-admin publish 403, unsourced price 422, admin publish 201).
