@@ -21,9 +21,9 @@ Status records this handover rather than the eventual product. Working means an 
 | FR-15 | Working baseline subset | Worst observed element verdict, overflow point count and total integrated overflow volume. |
 | FR-16 | Working baseline subset | Stored depth/flow series, selected-element charts, units and status map on the run's network. |
 | FR-17 | Partial | Play/pause/seek and sampled network status. Rainfall effects and explicit accumulation visuals remain; no 2D flood-surface solver is claimed. |
-| FR-18 | Pending (schema ready) | Schema v4 adds `scenarios`, `scenario_revisions` and scenario effective networks (`network_versions.status='SCENARIO'`, `parent_version_id`). Create/apply routes remain. |
-| FR-19 | Pending (foundation) | Catalogue v1 holds the 5 supported types with units, defaults and limits. GIS networks now accept `storage` nodes and write a real SWMM `[STORAGE]` section (verified: storage lowers overflow in an actual run). Translators and placement routes remain. |
-| FR-20 | Pending | Scenario graph traversal and affected-component highlight. |
+| FR-18 | Working (backend) | Named scenario from an accepted baseline; immutable revisions; each change builds a separate effective network (`status='SCENARIO'`, `parent_version_id`), baseline digest unchanged (BR-1). Scenario run uses the effective network with a load pinned to the baseline (BR-7). Frontend screens remain. |
+| FR-19 | Working (backend, 5 types) | Pipe enlarge, new pipe, storage tank, permeable surface and partial blockage translate into real SWMM input for GIS and native models; catalogue limits, connection points and downhill slope (new pipe) enforced; full network revalidation, native engine check. Preview/apply/remove with 409 on stale revision. Canal, detention basin and rain garden remain. Frontend form remains. |
+| FR-20 | Working (backend) | Upstream/downstream nodes, links and catchments by directed connectivity, labelled connectivity-only. Map highlight remains. |
 | FR-21 | Pending | Compatible intervention-run comparison, differences and sourced indicative cost. Comparison route exists. |
 | FR-22 | Partial | Saved inputs/results, run history, audit activity, JSON project export and basic actual-result PDF with hashes/diagnostics/assumptions. Spatial report figure and scenario comparison report remain. |
 | FR-23 | Pending | External LLM action generation and clarification. UI has explicit disconnected state. |
@@ -64,3 +64,9 @@ Native models are also checked by SWMM in an isolated process before a validatio
 - GIS import/validation supports `storage` nodes (`storage_area_m2`, prismatic FUNCTIONAL curve); `build_input` writes `[STORAGE]`.
 - Network list excludes scenario effective networks so they never appear as baselines.
 - Verification: pure tests 31 pass (1 pre-existing failure needs the optional generation dependency `geopandas`); real PostGIS: v3 database populated by the previous release upgraded to v4 in place, `init-db` idempotent (no second seed), fresh v4 database passes all 35 HTTP/worker integration checks; catalogue endpoints checked over HTTP (user read, non-admin publish 403, unsourced price 422, admin publish 201).
+
+## 12 December 2026 increment (feature/ali-scenario-engine)
+
+- `app/scenario.py`: pure translators (GIS + native SWMM), deterministic replay, cost snapshot per intervention (unavailable while catalogue costs are empty), affected components.
+- Routes: scenario create/list/get/delete, intervention preview/apply/remove, affected components; `POST /runs` accepts `scenario_revision_id`. Contract in `docs/API_SCENARIOS.md`.
+- Verification: 43 pure tests pass (same single pre-existing `geopandas` failure), including real SWMM runs showing enlargement, storage and a new relief pipe lower overflow and blockage raises it; native SWMM text edits verified. On real PostGIS + API + worker: 21 new scenario integration checks and the existing 35 checks pass. CI now runs `tests/scenario_integration_check.py`.

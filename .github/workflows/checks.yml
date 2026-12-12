@@ -44,6 +44,7 @@ jobs:
             sleep 1
           done
           python tests/integration_check.py
+          python tests/scenario_integration_check.py
           python -m tests.generation_integration_check
       - uses: actions/setup-node@v4
         with:

@@ -38,27 +38,51 @@ Publishes a new immutable version; older versions stay for existing scenarios.
 Body: `{currency, cost_year, note, items: [{type_code, label, target_kind, parameters, unit_cost, cost_unit, cost_basis, source_note}]}`.
 Rules: each default within min..max; a non-null `unit_cost` needs a `source_note` (422 otherwise). Returns the same shape as GET.
 
-## Scenarios (FR-18, FR-19, FR-20) — Planned
+## Scenarios (FR-18, FR-19, FR-20) — Live
 
-| Method | Route | Body | Returns |
+| Method | Route | Body / query | Returns |
 | --- | --- | --- | --- |
-| POST | `/api/v1/projects/{pid}/scenarios` | `{name, baseline_network_id}` | Scenario with revision 1 (no interventions) |
-| GET | `/api/v1/projects/{pid}/scenarios` | – | List: scenario, latest revision, its runs |
-| GET | `/api/v1/scenarios/{sid}` | – | Scenario + all revisions |
-| POST | `/api/v1/scenarios/{sid}/interventions/preview` | `InterventionDraft` | `{ok, errors, diff, affected}`; saves nothing |
-| POST | `/api/v1/scenarios/{sid}/interventions` | `InterventionDraft + expected_revision` | New revision (409 if `expected_revision` is stale) |
-| DELETE | `/api/v1/scenarios/{sid}/interventions/{index}?expected_revision=n` | – | New revision without that item |
-| GET | `/api/v1/scenario-revisions/{rev_id}/affected/{index}` | – | `{upstream: [ids], downstream: [ids], basis: "connectivity"}` |
+| POST | `/api/v1/projects/{pid}/scenarios` | `{name, baseline_network_id}` | `Scenario` (full) — revision 1, no interventions, effective network = baseline |
+| GET | `/api/v1/projects/{pid}/scenarios` | – | `[Scenario]` (without `revisions`) |
+| GET | `/api/v1/scenarios/{sid}` | – | `Scenario` (full) |
+| DELETE | `/api/v1/scenarios/{sid}` | – | 204, soft delete |
+| POST | `/api/v1/scenarios/{sid}/interventions/preview` | `InterventionDraft` | `Preview`; saves nothing |
+| POST | `/api/v1/scenarios/{sid}/interventions` | `InterventionDraft + expected_revision` | `Scenario` (full) with the new revision; 409 stale, 422 invalid |
+| DELETE | `/api/v1/scenarios/{sid}/interventions/{index}` | `?expected_revision=n` | `Scenario` (full); replays the remaining list |
+| GET | `/api/v1/scenario-revisions/{rev_id}/affected/{index}` | – | `Affected` |
+| GET | `/api/v1/networks/{effective_network_id}` | – | Existing network view; `geojson` holds the changed network |
 
-`InterventionDraft`:
+`InterventionDraft` — targets depend on the catalogue item's `target_kind`:
 ```json
 {"type_code": "pipe_enlarge", "targets": {"link_id": "P1"}, "params": {"new_diameter_m": 0.9}}
 ```
-Targets by `target_kind`: `pipe` → `{link_id}`, `node_pair` → `{from_node, to_node}`, `junction` → `{node_id}`, `catchment` → `{catchment_id}`.
+`pipe` → `{link_id}`, `node_pair` → `{from_node, to_node}` (new pipe; must run downhill), `junction` → `{node_id}`, `catchment` → `{catchment_id}`.
+`params` must contain exactly the catalogue parameter names, within min..max.
 
-`diff` (for map highlighting): `{"changed": [{"id", "field", "from", "to"}], "added": [ids], "removed": []}`. New assets use IDs prefixed `SCN_`.
+`Scenario`:
+```json
+{"id": "...", "project_id": "...", "name": "Enlarge P1", "baseline_network_id": "...", "current_revision": 2,
+ "created_at": "...", "latest": Revision, "runs": [{"id", "scenario_revision_id", "load_id", "state", "summary", "created_at"}],
+ "revisions": [Revision]}
+```
+`Revision`:
+```json
+{"id": "...", "revision": 2, "effective_network_id": "...", "catalogue_version_id": "...", "content_hash": "...",
+ "interventions": [{"type_code": "pipe_enlarge", "targets": {"link_id": "P1"}, "params": {"new_diameter_m": 0.9},
+                    "diff": {"changed": [{"id": "P1", "field": "diameter_m", "from": 0.45, "to": 0.9}], "added": [], "removed": []},
+                    "cost": {"quantity": 91.2, "unit": "m", "cost_basis": "per_metre_length", "unit_cost": null,
+                             "currency": "PKR", "cost_year": 2026, "total": null, "available": false}}],
+ "total_cost": {"available": false, "total": null, "currency": "PKR", "cost_year": 2026}, "created_at": "..."}
+```
+A new pipe gets an ID assigned by the system: `SCN_P1`, `SCN_P2`… (native SWMM models: `L_SCN_P1`); it appears in `diff.added` and in `targets.new_link_id`.
 
-Scenario runs: `POST /api/v1/projects/{pid}/runs` gains optional `scenario_revision_id`; the load must be pinned to the scenario's baseline network (BR-7).
+`Preview`: `{ok, errors: [text], intervention, diff, cost, affected, warnings, based_on_revision}`; when `ok` is false only `errors` is filled.
+
+`Affected`: `{changed: [ids], upstream: [ids], downstream: [ids], basis: "connectivity", note}`. Label in the UI: "connected, not proven hydraulic benefit".
+
+Map labels in the effective network: changed assets carry `properties.scenario_change = {index, type_code}`; new pipes have `source_label: "Proposed"`.
+
+Scenario run: `POST /api/v1/projects/{pid}/runs` with `{network_id: <baseline id>, load_id: <load saved on the baseline>, scenario_revision_id}` (BR-7). Run views now include `baseline_network_id` and `scenario_revision_id`.
 
 ## Comparison (FR-21, FR-22) — Planned
 

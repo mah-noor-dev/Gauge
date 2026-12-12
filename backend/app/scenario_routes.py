@@ -59,3 +59,190 @@ def register_scenario_routes(app, actor, admin, audit):
         audit(db, u, 'catalogue.published', version_id=version.id, version_no=version.version_no)
         db.commit()
         return catalogue.view(db, version)
+
+
+# ------------------------------------------------------------------ scenarios
+
+class ScenarioDraft(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    name: str = Field(min_length=2, max_length=120)
+    baseline_network_id: str
+
+
+class InterventionDraft(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    type_code: str = Field(max_length=30)
+    targets: dict[str, str] = Field(default_factory=dict)
+    params: dict[str, float] = Field(default_factory=dict)
+
+
+class InterventionApply(InterventionDraft):
+    expected_revision: int = Field(ge=1)
+
+
+def register_scenario_engine_routes(app, actor, owned, network_owned, audit):
+    from sqlalchemy import select
+    from . import domain, scenario as engine
+    from .models import Scenario, ScenarioRevision, Network, CatalogueVersion, CatalogueItem, Run, now
+
+    def items_for(db, catalogue_version_id):
+        rows = db.scalars(select(CatalogueItem).where(CatalogueItem.catalogue_version_id == catalogue_version_id))
+        return {i.type_code: {'type_code': i.type_code, 'target_kind': i.target_kind, 'parameters': i.parameters,
+                              'unit_cost': i.unit_cost, 'cost_unit': i.cost_unit, 'cost_basis': i.cost_basis} for i in rows}
+
+    def revision_view(r):
+        costs = [i['cost'] for i in r.interventions if i['cost']['cost_basis'] != 'not_applicable']
+        available = all(c['available'] for c in costs)
+        first = r.interventions[0]['cost'] if r.interventions else None
+        return {'id': r.id, 'revision': r.revision, 'effective_network_id': r.effective_network_id,
+                'catalogue_version_id': r.catalogue_version_id, 'interventions': r.interventions,
+                'content_hash': r.content_hash, 'created_at': r.created_at.isoformat(),
+                'total_cost': {'available': available and bool(costs), 'total': sum(c['total'] for c in costs) if available and costs else None,
+                               'currency': first['currency'] if first else None, 'cost_year': first['cost_year'] if first else None}}
+
+    def scenario_view(db, sc, full=False):
+        revs = list(db.scalars(select(ScenarioRevision).where(ScenarioRevision.scenario_id == sc.id).order_by(ScenarioRevision.revision)))
+        ids = [r.id for r in revs]
+        runs = list(db.scalars(select(Run).where(Run.scenario_revision_id.in_(ids)).order_by(Run.created_at.desc()))) if ids else []
+        value = {'id': sc.id, 'project_id': sc.project_id, 'name': sc.name, 'baseline_network_id': sc.baseline_version_id,
+                 'current_revision': sc.current_revision, 'created_at': sc.created_at.isoformat(),
+                 'latest': revision_view(revs[-1]),
+                 'runs': [{'id': r.id, 'scenario_revision_id': r.scenario_revision_id, 'load_id': r.load_id, 'state': r.state,
+                           'summary': r.summary, 'created_at': r.created_at.isoformat()} for r in runs]}
+        if full:
+            value['revisions'] = [revision_view(r) for r in revs]
+        return value
+
+    def scenario_owned(db, u, sid, lock=False):
+        query = select(Scenario).where(Scenario.id == sid, Scenario.deleted_at.is_(None))
+        sc = db.scalar(query.with_for_update() if lock else query)
+        if not sc:
+            raise HTTPException(404, 'Scenario not found.')
+        owned(db, u, sc.project_id)
+        return sc
+
+    def current_rev(db, sc):
+        return db.scalar(select(ScenarioRevision).where(ScenarioRevision.scenario_id == sc.id, ScenarioRevision.revision == sc.current_revision))
+
+    def context(db, u, sc):
+        project = owned(db, u, sc.project_id)
+        baseline = db.get(Network, sc.baseline_version_id)
+        rev = current_rev(db, sc)
+        cat = db.get(CatalogueVersion, rev.catalogue_version_id)
+        return project, baseline, rev, cat, items_for(db, cat.id), {'currency': cat.currency, 'cost_year': cat.cost_year}
+
+    def drafts_of(rev):
+        return [{'type_code': i['type_code'], 'targets': i['targets'], 'params': i['params']} for i in rev.interventions]
+
+    def run_engine(project, baseline, drafts, items, meta):
+        try:
+            return engine.build(baseline.payload, drafts, items, meta, project.boundary_json, baseline.source_note)
+        except engine.InterventionError as exc:
+            raise HTTPException(422, str(exc))
+
+    def save_revision(db, u, sc, baseline, cat, drafts_result, number):
+        payload, report, applied = drafts_result
+        if applied:
+            net = Network(project_id=sc.project_id, name=f'{sc.name} · revision {number}', version=None, status='SCENARIO',
+                          origin='scenario', parent_version_id=baseline.id, payload=payload, validation=report,
+                          digest=domain.digest(payload), source_note=baseline.source_note)
+            db.add(net)
+            db.flush()
+            effective = net.id
+        else:
+            effective = baseline.id  # an empty scenario is the baseline itself
+        clean = [{k: i[k] for k in ['type_code', 'targets', 'params']} for i in applied]
+        rev = ScenarioRevision(scenario_id=sc.id, revision=number, catalogue_version_id=cat.id, effective_network_id=effective,
+                               interventions=applied, author_id=u.id,
+                               content_hash=domain.digest({'baseline': baseline.digest, 'catalogue': cat.content_hash, 'interventions': clean}))
+        db.add(rev)
+        sc.current_revision = number
+        db.flush()
+        return rev
+
+    @app.post('/api/v1/projects/{pid}/scenarios', status_code=201)
+    def create_scenario(pid: str, data: ScenarioDraft, u=Depends(actor), db: Session = Depends(get_db)):
+        owned(db, u, pid)
+        base = network_owned(db, u, data.baseline_network_id)
+        if base.project_id != pid or base.status != 'ACCEPTED':
+            raise HTTPException(422, 'A scenario must start from an accepted network of this project.')
+        cat = catalogue.current(db)
+        if not cat:
+            raise HTTPException(503, 'No intervention catalogue is published.')
+        sc = Scenario(project_id=pid, baseline_version_id=base.id, name=data.name.strip(), current_revision=1)
+        db.add(sc)
+        db.flush()
+        save_revision(db, u, sc, base, cat, (base.payload, base.validation, []), 1)
+        audit(db, u, 'scenario.created', pid, scenario_id=sc.id, baseline_network_id=base.id)
+        db.commit()
+        return scenario_view(db, sc, True)
+
+    @app.get('/api/v1/projects/{pid}/scenarios')
+    def list_scenarios(pid: str, u=Depends(actor), db: Session = Depends(get_db)):
+        owned(db, u, pid)
+        rows = db.scalars(select(Scenario).where(Scenario.project_id == pid, Scenario.deleted_at.is_(None)).order_by(Scenario.created_at.desc()))
+        return [scenario_view(db, sc) for sc in rows]
+
+    @app.get('/api/v1/scenarios/{sid}')
+    def get_scenario(sid: str, u=Depends(actor), db: Session = Depends(get_db)):
+        return scenario_view(db, scenario_owned(db, u, sid), True)
+
+    @app.delete('/api/v1/scenarios/{sid}', status_code=204)
+    def delete_scenario(sid: str, u=Depends(actor), db: Session = Depends(get_db)):
+        sc = scenario_owned(db, u, sid, lock=True)
+        sc.deleted_at = now()
+        audit(db, u, 'scenario.deleted', sc.project_id, scenario_id=sid)
+        db.commit()
+
+    @app.post('/api/v1/scenarios/{sid}/interventions/preview')
+    def preview(sid: str, data: InterventionDraft, u=Depends(actor), db: Session = Depends(get_db)):
+        sc = scenario_owned(db, u, sid)
+        project, baseline, rev, cat, items, meta = context(db, u, sc)
+        try:
+            payload, report, applied = engine.build(baseline.payload, drafts_of(rev) + [data.model_dump()], items, meta,
+                                                    project.boundary_json, baseline.source_note)
+        except engine.InterventionError as exc:
+            return {'ok': False, 'errors': [str(exc)], 'diff': None, 'affected': None, 'cost': None}
+        last = applied[-1]
+        return {'ok': True, 'errors': [], 'intervention': {k: last[k] for k in ['type_code', 'targets', 'params']},
+                'diff': last['diff'], 'cost': last['cost'], 'affected': engine.affected(payload, last['diff']),
+                'warnings': report['warnings'], 'based_on_revision': rev.revision}
+
+    @app.post('/api/v1/scenarios/{sid}/interventions', status_code=201)
+    def apply(sid: str, data: InterventionApply, u=Depends(actor), db: Session = Depends(get_db)):
+        sc = scenario_owned(db, u, sid, lock=True)
+        if sc.current_revision != data.expected_revision:
+            raise HTTPException(409, f'Scenario changed (now revision {sc.current_revision}). Reload and try again.')
+        project, baseline, rev, cat, items, meta = context(db, u, sc)
+        draft = data.model_dump(exclude={'expected_revision'})
+        result = run_engine(project, baseline, drafts_of(rev) + [draft], items, meta)
+        new = save_revision(db, u, sc, baseline, cat, result, rev.revision + 1)
+        audit(db, u, 'scenario.intervention_applied', sc.project_id, scenario_id=sid, revision=new.revision, type_code=data.type_code)
+        db.commit()
+        return scenario_view(db, sc, True)
+
+    @app.delete('/api/v1/scenarios/{sid}/interventions/{index}')
+    def remove(sid: str, index: int, expected_revision: int, u=Depends(actor), db: Session = Depends(get_db)):
+        sc = scenario_owned(db, u, sid, lock=True)
+        if sc.current_revision != expected_revision:
+            raise HTTPException(409, f'Scenario changed (now revision {sc.current_revision}). Reload and try again.')
+        project, baseline, rev, cat, items, meta = context(db, u, sc)
+        drafts = drafts_of(rev)
+        if not 0 <= index < len(drafts):
+            raise HTTPException(404, 'Intervention not found in the current revision.')
+        removed = drafts.pop(index)
+        result = run_engine(project, baseline, drafts, items, meta)
+        new = save_revision(db, u, sc, baseline, cat, result, rev.revision + 1)
+        audit(db, u, 'scenario.intervention_removed', sc.project_id, scenario_id=sid, revision=new.revision, type_code=removed['type_code'])
+        db.commit()
+        return scenario_view(db, sc, True)
+
+    @app.get('/api/v1/scenario-revisions/{rev_id}/affected/{index}')
+    def affected_components(rev_id: str, index: int, u=Depends(actor), db: Session = Depends(get_db)):
+        rev = db.get(ScenarioRevision, rev_id)
+        if not rev:
+            raise HTTPException(404, 'Scenario revision not found.')
+        scenario_owned(db, u, rev.scenario_id)
+        if not 0 <= index < len(rev.interventions):
+            raise HTTPException(404, 'Intervention not found in this revision.')
+        return engine.affected(db.get(Network, rev.effective_network_id).payload, rev.interventions[index]['diff'])
