@@ -246,3 +246,100 @@ def register_scenario_engine_routes(app, actor, owned, network_owned, audit):
         if not 0 <= index < len(rev.interventions):
             raise HTTPException(404, 'Intervention not found in this revision.')
         return engine.affected(db.get(Network, rev.effective_network_id).payload, rev.interventions[index]['diff'])
+
+
+# ------------------------------------------------------------------ comparison
+
+class ComparisonDraft(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    baseline_run_id: str
+    scenario_run_ids: list[str] = Field(min_length=1, max_length=4)
+
+
+def register_comparison_routes(app, actor, owned, audit, store, font_dir):
+    import json
+    from fastapi.responses import StreamingResponse
+    from sqlalchemy import select
+    from . import comparison as cmp
+    from .models import Comparison, Run, Scenario, ScenarioRevision, Network, Load
+
+    def comparison_view(c, full=True):
+        value = {'id': c.id, 'project_id': c.project_id, 'baseline_run_id': c.baseline_run_id, 'scenario_run_ids': c.scenario_run_ids,
+                 'created_at': c.created_at.isoformat(), 'manifest': c.manifest['inputs']}
+        result = c.manifest['result']
+        if full:
+            value['result'] = result
+        else:
+            value['summary'] = {'baseline': result['baseline'], 'scenarios': [{k: s[k] for k in ['run_id', 'scenario_name', 'revision', 'summary', 'cost', 'asset_counts']} for s in result['scenarios']]}
+        return value
+
+    def run_fields(r):
+        return {'id': r.id, 'state': r.state, 'project_id': r.project_id, 'scenario_revision_id': r.scenario_revision_id,
+                'baseline_version_id': r.baseline_version_id, 'load_id': r.load_id, 'manifest': r.manifest}
+
+    def owned_comparison(db, u, cid):
+        c = db.get(Comparison, cid)
+        if not c:
+            raise HTTPException(404, 'Comparison not found.')
+        owned(db, u, c.project_id)
+        return c
+
+    @app.post('/api/v1/projects/{pid}/comparisons', status_code=201)
+    def create_comparison(pid: str, data: ComparisonDraft, u=Depends(actor), db: Session = Depends(get_db)):
+        owned(db, u, pid)
+        ids = [data.baseline_run_id] + data.scenario_run_ids
+        runs = {r.id: r for r in db.scalars(select(Run).where(Run.id.in_(ids), Run.project_id == pid))}
+        missing = [i for i in ids if i not in runs]
+        if missing:
+            raise HTTPException(404, 'Run not found in this project: ' + ', '.join(m[:8] for m in missing))
+        base, scen = runs[data.baseline_run_id], [runs[i] for i in data.scenario_run_ids]
+        reasons = cmp.compatibility(run_fields(base), [run_fields(r) for r in scen])
+        if reasons:
+            raise HTTPException(409, {'message': 'These runs cannot be compared.', 'reasons': reasons})
+        read = lambda r: json.loads((store / r.result_key).read_text())
+        network, load = db.get(Network, base.network_id), db.get(Load, base.load_id)
+        kinds = {}
+        for r in scen + [base]:  # baseline last, so existing assets keep their baseline kind
+            kinds.update({f['properties']['id']: f['properties']['kind'] for f in db.get(Network, r.network_id).payload['features']})
+        info = []
+        for r in scen:
+            rev = db.get(ScenarioRevision, r.scenario_revision_id)
+            sc = db.get(Scenario, rev.scenario_id)
+            costs = [i['cost'] for i in rev.interventions if i['cost']['cost_basis'] != 'not_applicable']
+            available = bool(costs) and all(c['available'] for c in costs)
+            info.append({'run_id': r.id, 'scenario_id': sc.id, 'scenario_name': sc.name, 'revision': rev.revision,
+                         'interventions': [{k: i[k] for k in ['type_code', 'targets', 'params']} for i in rev.interventions],
+                         'total_cost': {'available': available, 'total': sum(c['total'] for c in costs) if available else None,
+                                        'currency': costs[0]['currency'] if costs else None, 'cost_year': costs[0]['cost_year'] if costs else None}})
+        result = cmp.compare(read(base), [read(r) for r in scen], info, kinds)
+        inputs = {'policy': cmp.POLICY, 'baseline_run_id': base.id, 'scenario_run_ids': [r.id for r in scen],
+                  'baseline_network_id': network.id, 'baseline_network_version': network.version, 'baseline_network_digest': network.digest,
+                  'load_id': load.id, 'load_name': load.name, 'load_revision': load.revision, 'load_hash': base.manifest.get('load_hash'),
+                  'metric_policy': base.manifest.get('metric_policy'),
+                  'scenario_revisions': [{'run_id': r.id, 'revision_id': r.scenario_revision_id, 'content_hash': r.manifest.get('scenario', {}).get('content_hash'),
+                                          'network_hash': r.manifest.get('network_hash'), 'artifact_sha256': r.manifest.get('artifact_sha256')} for r in scen],
+                  'baseline_artifact_sha256': base.manifest.get('artifact_sha256')}
+        c = Comparison(project_id=pid, baseline_run_id=base.id, scenario_run_ids=[r.id for r in scen], manifest={'inputs': inputs, 'result': result})
+        db.add(c)
+        db.flush()
+        audit(db, u, 'comparison.created', pid, comparison_id=c.id, runs=len(scen))
+        db.commit()
+        return comparison_view(c)
+
+    @app.get('/api/v1/projects/{pid}/comparisons')
+    def list_comparisons(pid: str, u=Depends(actor), db: Session = Depends(get_db)):
+        owned(db, u, pid)
+        rows = db.scalars(select(Comparison).where(Comparison.project_id == pid).order_by(Comparison.created_at.desc()))
+        return [comparison_view(c, full=False) for c in rows]
+
+    @app.get('/api/v1/comparisons/{cid}')
+    def get_comparison(cid: str, u=Depends(actor), db: Session = Depends(get_db)):
+        return comparison_view(owned_comparison(db, u, cid))
+
+    @app.get('/api/v1/comparisons/{cid}/report')
+    def comparison_report(cid: str, u=Depends(actor), db: Session = Depends(get_db)):
+        c = owned_comparison(db, u, cid)
+        project = owned(db, u, c.project_id)
+        stream = cmp.pdf(comparison_view(c), project.name, font_dir)
+        return StreamingResponse(stream, media_type='application/pdf',
+                                 headers={'Content-Disposition': f'attachment; filename="Gauge_Comparison_{cid[:8]}.pdf"'})

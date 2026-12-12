@@ -84,10 +84,37 @@ Map labels in the effective network: changed assets carry `properties.scenario_c
 
 Scenario run: `POST /api/v1/projects/{pid}/runs` with `{network_id: <baseline id>, load_id: <load saved on the baseline>, scenario_revision_id}` (BR-7). Run views now include `baseline_network_id` and `scenario_revision_id`.
 
-## Comparison (FR-21, FR-22) — Planned
+## Comparison (FR-21, FR-22) — Live
 
 | Method | Route | Body | Returns |
 | --- | --- | --- | --- |
-| POST | `/api/v1/projects/{pid}/comparisons` | `{baseline_run_id, scenario_run_ids: [≤4]}` | Comparison manifest (409 + reason if runs differ in baseline, load or policy) |
-| GET | `/api/v1/comparisons/{cid}` | – | Saved manifest |
-| GET | `/api/v1/comparisons/{cid}/report` | – | PDF |
+| POST | `/api/v1/projects/{pid}/comparisons` | `{baseline_run_id, scenario_run_ids: [1..4]}` | `Comparison` (201); `409 {detail: {message, reasons: [text]}}` if not comparable |
+| GET | `/api/v1/projects/{pid}/comparisons` | – | `[Comparison]` with `summary` instead of `result` |
+| GET | `/api/v1/comparisons/{cid}` | – | `Comparison` |
+| GET | `/api/v1/comparisons/{cid}/report` | – | PDF (landscape) |
+
+Comparable only when (BR-7): the reference run is a baseline run; every scenario run is a scenario run; all SUCCEEDED; same project, same baseline network version, same load (id and hash), same capacity policy. Each failed rule becomes one entry in `reasons` — show them as a list.
+
+`Comparison`:
+```json
+{"id": "...", "project_id": "...", "baseline_run_id": "...", "scenario_run_ids": ["..."], "created_at": "...",
+ "manifest": {"baseline_network_version": 1, "baseline_network_digest": "...", "load_name": "...", "load_revision": 1, "load_hash": "...",
+              "metric_policy": "...", "scenario_revisions": [{"run_id", "revision_id", "content_hash", "network_hash", "artifact_sha256"}], "...": "..."},
+ "result": {
+   "policy": "gauge-compare-v1", "tolerances": {"overflow_m3": 0.5, "overflow_relative": 0.01, "depth_m": 0.01},
+   "baseline": {"verdict", "overflow_volume_m3", "overflow_point_count", "peak_depth_m", "first_overflow_s"},
+   "scenarios": [{
+     "run_id", "scenario_id", "scenario_name", "revision", "interventions": [{"type_code", "targets", "params"}],
+     "summary": {"verdict", "overflow_volume_m3", "overflow_point_count", "peak_depth_m", "first_overflow_s",
+                 "overflow_reduction_m3", "overflow_reduction_pct", "overflow_points_change", "first_overflow_delay_s"},
+     "cost": {"available": false, "total": null, "currency": "PKR", "cost_year": 2026, "per_m3_overflow_reduced": null},
+     "asset_counts": {"better": 1, "worse": 3, "unchanged": 3, "new": 0},
+     "assets": [{"id": "J2", "kind": "junction", "outcome": "worse",
+                 "status": {"baseline": "Within capacity", "scenario": "Overloaded"},
+                 "overflow_volume_m3": {"baseline", "scenario", "delta"}, "max_depth_m": {...}, "peak_flow_m3s": {...}}]
+   }],
+   "notes": ["..."]
+ }}
+```
+`assets` is sorted worse first, then better, new, unchanged. `outcome` rule: capacity status first, then overflow volume beyond tolerance, then peak depth (only for assets already near/over capacity). Use it to colour the map (better green, worse red, new = proposed).
+Show `cost.available == false` as **Unavailable**, never 0. `overflow_reduction_m3` can be negative (scenario is worse).
