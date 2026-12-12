@@ -7,7 +7,7 @@ export async function api(path:string, options:RequestInit={}):Promise<any>{
   try{response=await fetch('/api/v1'+path,{...options,headers,credentials:'include',signal:options.signal||AbortSignal.timeout(20000)});}
   catch{throw new Error('Cannot reach the Gauge API. Check that the backend and PostgreSQL are running.');}
   const data=await response.json().catch(()=>({detail:'The server returned an unreadable response.'}));
-  if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:Array.isArray(data.detail)?data.detail.map((x:any)=>`${x.loc?.slice(1).join('.')}: ${x.msg}`).join(' · '):'Request could not be completed.');
+  if(!response.ok){const d=data.detail;const error:any=new Error(typeof d==='string'?d:Array.isArray(d)?d.map((x:any)=>`${x.loc?.slice(1).join('.')}: ${x.msg}`).join(' · '):d?.message?[d.message,...(d.reasons||[])].join(' · '):'Request could not be completed.');error.status=response.status;error.reasons=d?.reasons||[];throw error;}
   if(data.csrf_token)csrf=data.csrf_token;
   return data;
 }

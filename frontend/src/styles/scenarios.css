@@ -1,0 +1,37 @@
+.scenario-layout{display:grid;grid-template-columns:200px minmax(0,1fr) 260px;gap:15px;align-items:start}
+.scenario-layout h3{font-size:13px;margin-bottom:12px}
+.scenario-list .new-scenario{display:flex;gap:6px;margin-top:6px}
+.scenario-list .new-scenario .primary{padding:8px 10px;min-height:36px}
+.scenario-item{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;text-align:left;padding:10px;border-radius:7px;margin-top:6px;border:1px solid transparent}
+.scenario-item strong{font-size:11px;color:#294450}
+.scenario-item span{font-size:9px;color:var(--muted)}
+.scenario-item.selected{background:#eaf6f4;border-color:#cfe9e4}
+.scenario-map{display:flex;flex-direction:column;gap:15px;min-width:0}
+.scenario-map .panel{margin-bottom:0}
+.scenario-run{display:flex;align-items:flex-end;gap:12px;margin-top:18px}
+.scenario-run label{flex:1;margin-bottom:0}
+.scenario-footer{margin-top:16px}
+.scenario-form .hint{font-size:9px;font-weight:400;color:#91a4ae}
+.scenario-form .full{margin-top:10px}
+.preview-box{border:1px solid #cfe9e4;background:#f3fbf9;border-radius:8px;padding:12px;margin-top:12px;font-size:10px;color:#4f6975;line-height:1.7}
+.preview-box strong{display:flex;align-items:center;gap:6px;color:#14877e;margin-bottom:4px}
+.preview-box ul{margin:4px 0 6px 16px}
+.preview-box p{font-size:10px;line-height:1.7;margin:2px 0}
+.small{font-size:10px}
+.field-label{font-size:12px;font-weight:600;color:#4f6975;margin-bottom:8px}
+.run-checks{display:flex;flex-direction:column;gap:2px}
+.run-checks label.check{flex-direction:row;align-items:center;gap:8px;font-size:11px;font-weight:450;margin:0 0 6px}
+.run-checks input{width:auto}
+.notice ul{margin:6px 0 0 16px}
+tr.selected-row td{background:#f3fbf9}
+tr.baseline-row td{font-weight:600;color:#294450}
+td.good{color:#14877e;font-weight:600}
+td.bad{color:#c35468;font-weight:600}
+button.link{color:var(--teal);font-weight:600;font-size:10px;padding:0}
+.compare-detail{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:15px;align-items:start}
+.compare-detail .panel{margin-bottom:0}
+.compare-detail .tabs button{font-size:10px;padding:7px 10px;border-radius:6px;color:#7e96a1}
+.compare-detail .tabs button.active{background:#eaf6f4;color:#25888d;font-weight:650}
+.outcome-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.compare-assets{max-height:300px;overflow-y:auto}
+@media(max-width:1200px){.scenario-layout{grid-template-columns:1fr}.compare-detail{grid-template-columns:1fr}}

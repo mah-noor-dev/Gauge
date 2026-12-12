@@ -5,7 +5,7 @@ import {Layers,LocateFixed,Box,Map as MapIcon,PenTool,Check,X,Plus,Minus,Search,
 import './styles/map.css';
 
 type Feature={type:string;geometry:any;properties:Record<string,any>};
-type Props={boundary?:any;network?:any;onBoundary?:(g:any)=>void;onSelect?:(f:any)=>void;selectedId?:string;statuses?:Record<string,string>;height?:string;editable?:boolean};
+type Props={boundary?:any;network?:any;onBoundary?:(g:any)=>void;onSelect?:(f:any)=>void;selectedId?:string;statuses?:Record<string,string>;palette?:Record<string,string>;height?:string;editable?:boolean};
 const colours:Record<string,string>={'Within capacity':'#19977e','Near capacity':'#c58b2a','Overloaded':'#df5d70'};
 const names:Record<string,string>={junction:'Junction',storage:'Storage node',outfall:'Outfall',pipe:'Pipe',channel:'Channel',catchment:'Catchment'};
 function coordinatePairs(value:any):number[][]{if(!Array.isArray(value))return [];if(typeof value[0]==='number')return [value.slice(0,2)];return value.flatMap(coordinatePairs);}
@@ -54,7 +54,7 @@ export default function MapView(props:Props){
   for(const feature of features){
    const p=feature.properties,g=feature.geometry;if(!g)continue;
    if((p.kind==='catchment'&&!visible.catchments)||(p.kind!=='catchment'&&!visible.network))continue;
-   const active=p.id===selectedId;const colour=C.Color.fromCssColorString(colours[props.statuses?.[p.id]||'']||'#16878f');let entity:C.Entity;
+   const active=p.id===selectedId;const colour=C.Color.fromCssColorString((props.palette||colours)[props.statuses?.[p.id]||'']||'#16878f');let entity:C.Entity;
    if(g.type==='Point'){
     entity=v.entities.add({id:p.id,position:C.Cartesian3.fromDegrees(...g.coordinates as [number,number]),point:{pixelSize:active?14:p.kind==='outfall'?10:7,color:active||p.kind==='outfall'?colour:C.Color.WHITE,outlineColor:colour,outlineWidth:active?3:2,disableDepthTestDistance:Infinity},label:{text:p.swmm_id||p.id,font:'600 12px sans-serif',pixelOffset:new C.Cartesian2(0,-23),fillColor:C.Color.fromCssColorString('#1b4350'),show:active||visible.labels,showBackground:true,backgroundColor:C.Color.WHITE.withAlpha(.96),backgroundPadding:new C.Cartesian2(8,5),disableDepthTestDistance:Infinity,distanceDisplayCondition:active?undefined:new C.DistanceDisplayCondition(0,1100)}});
    }else if(g.type==='LineString'){
@@ -70,7 +70,7 @@ export default function MapView(props:Props){
    }else continue;
    (entity as any).gaugeFeature=feature;
   }v.scene.requestRender();
- },[props.boundary,props.network,props.statuses,visible,selectedId]);
+ },[props.boundary,props.network,props.statuses,props.palette,visible,selectedId]);
  useEffect(()=>{fit();setSelected('');},[props.boundary,props.network?.gauge_model?.source_sha256]);
  useEffect(()=>{const v=viewer.current;if(v){v.imageryLayers.get(0).show=visible.basemap;v.scene.requestRender();}},[visible.basemap]);
  function start(){drawing.current=true;points.current=[];pointLayer.current.entities.removeAll();setDraw(true);setCount(0);setLayerOpen(false);setFindOpen(false);}
@@ -84,7 +84,7 @@ export default function MapView(props:Props){
   {findOpen&&<div className="map-popover map-search-popover"><label>Find a node, pipe or catchment<input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search asset ID or type…"/></label>{!query.trim()?<p>Search your {features.length} network assets.</p>:!filtered.length?<p>No matching assets.</p>:<div className="map-search-results">{filtered.map(f=><button key={f.properties.id} onClick={()=>choose(f,true)}><span>{f.properties.swmm_id||f.properties.id}</span><small>{names[f.properties.kind]||f.properties.kind}</small></button>)}</div>}</div>}
   <div className="map-navigation"><button aria-label="Zoom in" onClick={()=>{const v=viewer.current;v?.camera.zoomIn((v.camera.positionCartographic.height||1000)*.35);v?.scene.requestRender();}}><Plus size={19}/></button><button aria-label="Zoom out" onClick={()=>{const v=viewer.current;v?.camera.zoomOut((v.camera.positionCartographic.height||1000)*.35);v?.scene.requestRender();}}><Minus size={19}/></button><button aria-label="Fit study area" onClick={fit}><LocateFixed size={18}/></button></div>
   {draw&&<div className="map-drawing-bar"><span>{count} corners · click the map to draw</span><button disabled={count<3} onClick={finish}><Check size={15}/>Finish</button><button onClick={cancel} aria-label="Cancel drawing"><X size={16}/></button></div>}
-  <div className="map-bottom"><div className="map-key">{statusView?Object.entries(colours).map(([label,colour])=><span key={label}><i style={{background:colour}}/>{label}</span>):<><span><i className="map-key-line"/>Drainage network</span><span><i className="map-key-node"/>Node</span><span><i className="map-key-outfall"/>Outfall</span></>}<span><i className="map-key-boundary"/>Study boundary</span></div>{nodes>0&&<span className="map-asset-count">{nodes} nodes · {links} links</span>}</div>
+  <div className="map-bottom"><div className="map-key">{statusView?Object.entries(props.palette||colours).map(([label,colour])=><span key={label}><i style={{background:colour}}/>{label}</span>):<><span><i className="map-key-line"/>Drainage network</span><span><i className="map-key-node"/>Node</span><span><i className="map-key-outfall"/>Outfall</span></>}<span><i className="map-key-boundary"/>Study boundary</span></div>{nodes>0&&<span className="map-asset-count">{nodes} nodes · {links} links</span>}</div>
   {selectedFeature&&<div className="map-selection-chip"><span className="dot teal"/><span>{names[selectedFeature.properties.kind]} <strong>{selectedFeature.properties.swmm_id||selectedId}</strong></span><button onClick={()=>{setSelected('');latest.current.onSelect?.(null);}} aria-label="Clear asset selection"><X size={13}/></button></div>}
   {mode==='3D'&&<div className="map-view-note">Ellipsoid view · terrain unavailable</div>}
  </div>;
