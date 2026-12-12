@@ -52,8 +52,13 @@ def boundary(raw):
     return mapping(g), area
 
 def parse_upload(data, extension):
+    if extension == '.inp':
+        from .swmm_input import parse_swmm
+        return parse_swmm(data)
     if extension == '.geojson' or extension == '.json':
         raw = json.loads(data.decode('utf-8-sig'), parse_constant=lambda _: (_ for _ in ()).throw(ValueError('Non-finite JSON number.')))
+        if 'gauge_model' in raw:
+            raise ValueError('Native model metadata can only be created from a SWMM .inp import.')
         if raw.get('type') != 'FeatureCollection':
             raise ValueError('Upload a GeoJSON FeatureCollection.')
         features = raw.get('features', [])
@@ -63,7 +68,7 @@ def parse_upload(data, extension):
             raise ValueError('CSV requires a header row.')
         features = [{'type':'Feature','geometry':None,'properties':r} for r in reader]
     else:
-        raise ValueError('This increment supports GeoJSON and CSV. SWMM .inp and GeoPackage import are pending.')
+        raise ValueError('Supported formats are GeoJSON, CSV and self-contained SWMM .inp.')
     if not 1 <= len(features) <= 5000:
         raise ValueError('Upload between 1 and 5,000 features.')
     if any(not isinstance(f, dict) or not isinstance(f.get('properties'), dict) for f in features):
@@ -72,6 +77,10 @@ def parse_upload(data, extension):
     return {'type':'FeatureCollection','features':features}, columns
 
 def validate_network(raw, field_mapping, area, source_note):
+    if 'gauge_model' in raw:
+        from .swmm_input import validate_native
+        label = 'Estimated' if raw['gauge_model'].get('generator') else 'Imported'
+        return validate_native(raw, area, source_note, label)
     errors, warnings, features = [], [], []
     nodes, links, catchments, ids = {}, [], [], set()
     bounds = geometry(area, 'Polygon')
@@ -226,8 +235,8 @@ def validate_load(payload, network):
             raise ValueError('Select constant rainfall or a time profile.')
     for point in points:
         target = str(point.get('target_node_id',''))
-        if kinds.get(target) != 'junction':
-            raise ValueError('Point inflow must target a junction in the selected accepted network.')
+        if kinds.get(target) not in ['junction', 'storage']:
+            raise ValueError('Point inflow must target a junction or storage node in the selected accepted network.')
         if point.get('mode') == 'volume':
             if point.get('unit') != 'm³':
                 raise ValueError('Volume unit must be m³.')

@@ -95,7 +95,7 @@ class Catchment(Record, Base):
     network_id: Mapped[str] = mapped_column(ForeignKey('network_versions.id'), index=True)
     asset_key: Mapped[str] = mapped_column(String(64))
     outlet_node_id: Mapped[str] = mapped_column(ForeignKey('nodes.id'))
-    geom = mapped_column(Geometry('POLYGON', srid=4326))
+    geom = mapped_column(Geometry('MULTIPOLYGON', srid=4326))
     properties: Mapped[dict] = mapped_column(JSONB)
     source_label: Mapped[str] = mapped_column(String(30), default='Imported')
 
@@ -108,6 +108,22 @@ class Load(Record, Base):
     name: Mapped[str] = mapped_column(String(120))
     payload: Mapped[dict] = mapped_column(JSONB)
     digest: Mapped[str] = mapped_column(String(64))
+
+class GenerationJob(Record, Base):
+    __tablename__ = 'generation_jobs'
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id'), index=True)
+    name: Mapped[str] = mapped_column(String(150))
+    state: Mapped[str] = mapped_column(String(20), default='QUEUED', index=True)
+    stage: Mapped[str] = mapped_column(String(150), default='Queued')
+    attempt: Mapped[str | None] = mapped_column(String(64))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    area_digest: Mapped[str] = mapped_column(String(64))
+    boundary_json: Mapped[dict] = mapped_column(JSONB)
+    config: Mapped[dict] = mapped_column(JSONB)
+    network_id: Mapped[str | None] = mapped_column(ForeignKey('network_versions.id'))
+    source_manifest: Mapped[dict | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
 
 class Run(Record, Base):
     __tablename__ = 'simulation_runs'

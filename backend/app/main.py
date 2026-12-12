@@ -17,10 +17,10 @@ from sqlalchemy import select, func, text, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from geoalchemy2.shape import from_shape
-from shapely.geometry import shape
+from shapely.geometry import shape, MultiPolygon
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from .models import User, AuthSession, ResetToken, Project, Network, Node, Link, Catchment, Load, Run, Artifact, Audit, SessionLocal, get_db, now, uid
+from .models import User, AuthSession, ResetToken, Project, Network, Node, Link, Catchment, Load, Run, GenerationJob, Artifact, Audit, SessionLocal, get_db, now, uid
 from . import domain
 
 STORE = Path(os.getenv('GAUGE_DATA_DIR', './data')).resolve()
@@ -29,7 +29,7 @@ PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(30))
 COOKIE_SECURE = os.getenv('COOKIE_SECURE','false').lower() == 'true'
 WORKER_TOKEN = os.getenv('GAUGE_WORKER_TOKEN','')
-VERSION = '0.3.0'
+VERSION = '0.4.1'
 
 @asynccontextmanager
 async def lifespan(app):
@@ -69,7 +69,8 @@ class AreaDraft(Strict):
 class ImportDraft(Strict):
     artifact_id: str
     field_mapping: dict[str,str] = Field(default_factory=dict)
-    source_crs: str = 'EPSG:4326'
+    source_crs: str = Field(default='EPSG:4326',pattern=r'^EPSG:\d{4,6}$')
+    coordinate_mode: str = Field(default='source_crs',pattern=r'^(source_crs|schematic_fit)$')
     dimension_unit: str = 'm'
     source_note: str = Field(min_length=5,max_length=1000)
 
@@ -166,7 +167,8 @@ def health(db: Session = Depends(get_db)):
 @app.get('/api/v1/capabilities')
 def capabilities():
     seen = getattr(app.state,'worker_seen',None)
-    return {'version':VERSION,'imports':['GeoJSON','CSV'],'swmm_worker_online':bool(seen and (now()-seen).total_seconds()<30),'smtp_configured':bool(os.getenv('SMTP_HOST')),'ai_available':False,'ml_available':False,'estimated_network_available':False,'interventions_available':False,'limits':{'area_km2':5,'upload_mb':50,'features':5000,'simulation_h':24},'notices':['Hydraulic outputs are simulated estimates.','Detailed terrain/buildings require configured licensed data.']}
+    generation_seen = getattr(app.state,'generation_worker_seen',None)
+    return {'version':VERSION,'imports':['GeoJSON','CSV','SWMM .inp'],'swmm_worker_online':bool(seen and (now()-seen).total_seconds()<30),'generation_worker_online':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'smtp_configured':bool(os.getenv('SMTP_HOST')),'ai_available':False,'ml_available':False,'estimated_network_available':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'interventions_available':False,'limits':{'area_km2':5,'upload_mb':50,'features':5000,'simulation_h':24},'notices':['Hydraulic outputs are simulated estimates.','Generated infrastructure remains estimated.']}
 
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,db:Session=Depends(get_db)):
@@ -279,6 +281,9 @@ def delete_project(pid:str,u:User=Depends(actor),db:Session=Depends(get_db)):
     p=owned(db,u,pid);p.deleted_at=now()
     for r in db.scalars(select(Run).where(Run.project_id==pid,Run.state.in_(['QUEUED','RUNNING'])).with_for_update()):
         r.state='CANCELLED' if r.state=='QUEUED' else 'CANCELLING'
+    for job in db.scalars(select(GenerationJob).where(GenerationJob.project_id==pid,GenerationJob.state.in_(['QUEUED','RUNNING'])).with_for_update()):
+        job.state='CANCELLED' if job.state=='QUEUED' else 'CANCELLING'
+        if job.state=='CANCELLED':job.finished_at=now();job.stage='Cancelled'
     audit(db,u,'project.deleted',pid);db.commit();return {'ok':True}
 
 @app.put('/api/v1/projects/{pid}/area')
@@ -301,7 +306,7 @@ async def upload(pid:str,file:UploadFile=File(...),u:User=Depends(actor),db:Sess
     p=owned(db,u,pid)
     if not p.boundary_json:raise ValueError('Save a study area before importing a network.')
     extension=Path(file.filename or '').suffix.lower()
-    if extension not in ['.csv','.geojson','.json']:raise ValueError('Supported network uploads: CSV and GeoJSON.')
+    if extension not in ['.csv','.geojson','.json','.inp']:raise ValueError('Supported network uploads: CSV, GeoJSON and self-contained SWMM .inp.')
     parts=[];size=0
     while part:=await file.read(1024*1024):
         size+=len(part)
@@ -309,18 +314,23 @@ async def upload(pid:str,file:UploadFile=File(...),u:User=Depends(actor),db:Sess
         parts.append(part)
     data=b''.join(parts)
     try:raw,columns=domain.parse_upload(data,extension)
-    except (UnicodeError,json.JSONDecodeError):raise ValueError('File is not valid UTF-8 CSV or GeoJSON.')
+    except (UnicodeError,json.JSONDecodeError):raise ValueError('File is not valid UTF-8 CSV, GeoJSON or SWMM input.')
     key=uid();target=STORE/key;target.write_bytes(data)
     a=Artifact(project_id=pid,original_name=Path(file.filename).name[:150],storage_key=key,sha256=hashlib.sha256(data).hexdigest(),size_bytes=size,media_type=extension)
     db.add(a);db.flush();audit(db,u,'network.uploaded',pid,artifact_id=a.id);db.commit()
-    return {'artifact_id':a.id,'name':a.original_name,'size_bytes':size,'columns':columns,'target_fields':domain.FIELDS,'feature_count':len(raw['features']),'preview':raw['features'][:5]}
+    return {'artifact_id':a.id,'name':a.original_name,'size_bytes':size,'format':extension,'native_swmm':extension=='.inp','flow_units':raw.get('gauge_model',{}).get('flow_units'),'columns':columns,'target_fields':domain.FIELDS if extension!='.inp' else [],'feature_count':len(raw['features']),'preview':raw['features'][:5]}
 
 @app.post('/api/v1/projects/{pid}/networks/validate',status_code=201)
 def validate_network(pid:str,data:ImportDraft,u:User=Depends(actor),db:Session=Depends(get_db)):
     p=owned(db,u,pid);a=db.get(Artifact,data.artifact_id)
     if not a or a.project_id!=pid:raise HTTPException(404,'Upload not found.')
-    if data.source_crs!='EPSG:4326' or data.dimension_unit!='m':raise ValueError('This increment accepts EPSG:4326 and metre dimensions. Convert other data before upload.')
+    if a.media_type!='.inp' and (data.source_crs!='EPSG:4326' or data.dimension_unit!='m' or data.coordinate_mode!='source_crs'):raise ValueError('CSV/GeoJSON require EPSG:4326 and metre dimensions. SWMM imports infer hydraulic units from FLOW_UNITS.')
     raw,_=domain.parse_upload((STORE/a.storage_key).read_bytes(),a.media_type)
+    if a.media_type=='.inp':
+        from .swmm_input import georeference
+        from .swmm_check import verify_input
+        verify_input(raw['gauge_model']['input_text'])
+        raw=georeference(raw,data.source_crs,data.coordinate_mode,p.boundary_json)
     payload,report=domain.validate_network(raw,data.field_mapping,p.boundary_json,data.source_note)
     n=Network(project_id=pid,name=a.original_name,payload=payload,validation=report,digest=domain.digest(payload),source_note=data.source_note)
     db.add(n);db.flush();audit(db,u,'network.validated',pid,network_id=n.id,errors=len(report['errors']));db.commit();return network_view(n,True)
@@ -350,16 +360,18 @@ def accept_network(nid:str,data:Acceptance,u:User=Depends(actor),db:Session=Depe
     node_ids={}
     for f in n.payload['features']:
         props=f['properties']
-        if props['kind'] in ['junction','outfall']:
-            item=Node(id=uid(),network_id=n.id,asset_key=props['id'],kind=props['kind'],geom=from_shape(shape(f['geometry']),srid=4326),invert_m=props['invert_m'],max_depth_m=props['max_depth_m'])
+        if props['kind'] in ['junction','outfall','storage']:
+            item=Node(id=uid(),network_id=n.id,asset_key=props['id'],kind=props['kind'],geom=from_shape(shape(f['geometry']),srid=4326),invert_m=props['invert_m'],max_depth_m=props['max_depth_m'],source_label=props.get('source_label','Imported'))
             db.add(item);node_ids[props['id']]=item.id
     db.flush()
     for f in n.payload['features']:
         props=f['properties']
         if props['kind'] in ['pipe','channel']:
-            db.add(Link(network_id=n.id,asset_key=props['id'],from_node_id=node_ids[props['from_node']],to_node_id=node_ids[props['to_node']],geom=from_shape(shape(f['geometry']),srid=4326),properties=props))
+            db.add(Link(network_id=n.id,asset_key=props['id'],from_node_id=node_ids[props['from_node']],to_node_id=node_ids[props['to_node']],geom=from_shape(shape(f['geometry']),srid=4326),properties=props,source_label=props.get('source_label','Imported')))
         elif props['kind']=='catchment':
-            db.add(Catchment(network_id=n.id,asset_key=props['id'],outlet_node_id=node_ids[props['outlet_node']],geom=from_shape(shape(f['geometry']),srid=4326),properties=props))
+            catch_geom=shape(f['geometry']) if f['geometry'] else None
+            if catch_geom is not None and catch_geom.geom_type=='Polygon':catch_geom=MultiPolygon([catch_geom])
+            db.add(Catchment(network_id=n.id,asset_key=props['id'],outlet_node_id=node_ids[props['outlet_node']],geom=from_shape(catch_geom,srid=4326) if catch_geom is not None else None,properties=props,source_label=props.get('source_label','Imported')))
     p.updated_at=now();audit(db,u,'network.accepted',n.project_id,network_id=n.id,version=n.version);db.commit();return network_view(n,True)
 
 @app.post('/api/v1/projects/{pid}/loads',status_code=201)
@@ -390,6 +402,9 @@ def start_run(pid:str,data:RunDraft,u:User=Depends(actor),db:Session=Depends(get
     if l.payload['rainfall'] and not any(f['properties']['kind']=='catchment' for f in n.payload['features']):raise ValueError('Rainfall runs require catchments with runoff parameters. Add catchments or use point inflow.')
     if db.scalar(select(func.count(Run.id)).where(Run.project_id==pid,Run.state.in_(['QUEUED','RUNNING','CANCELLING'])))>=3:raise HTTPException(429,'This project already has three pending runs.')
     manifest={'application_version':VERSION,'network_id':n.id,'network_version':n.version,'network_hash':n.digest,'load_id':l.id,'load_hash':l.digest,'source_note':n.source_note,'units':l.payload['units'],'adapter_version':'gauge-swmm-0.3','metric_policy':'depth_90pct_surcharge_or_flooding_v1','assumptions':{'conduit_offsets_m':0,'catchment_pct_zero_imperv':25,'catchment_routing':'OUTLET','outfalls':'FREE','report_interval_s':60,'ponding':'disabled'},'estimated_output':True}
+    if 'gauge_model' in n.payload:
+        native=n.payload['gauge_model']
+        manifest.update(adapter_version='gauge-native-swmm-0.4',original_input_sha256=native['input_sha256'],source_flow_units=native['flow_units'],spatial_quality=native['spatial_quality'],assumptions={'hydraulic_parameters':'preserved from original model','load_policy':'Gauge rainfall and inflows replace source loads','routing':native['options'].get('FLOW_ROUTING'),'solver_output_units':'converted to SI'})
     r=Run(project_id=pid,network_id=n.id,load_id=l.id,manifest=manifest)
     db.add(r);db.flush();audit(db,u,'run.queued',pid,run_id=r.id);db.commit();return run_view(r)
 
@@ -521,6 +536,11 @@ def complete(rid:str,data:Completion,db:Session=Depends(get_db)):
         r.result_key=key;r.summary=data.result['summary'];r.manifest={**r.manifest,'solver':data.result.get('solver',{}),'artifact_sha256':hashlib.sha256(path.read_bytes()).hexdigest()};r.state='SUCCEEDED';r.progress=1
     else:r.state='FAILED';r.error=data.error or 'Worker did not return a complete validated result.'
     r.finished_at=now();audit(db,None,'run.'+r.state.lower(),r.project_id,run_id=rid);db.commit();return run_view(r)
+
+from .generation_routes import register_generation_routes
+register_generation_routes(app,actor,owned,audit,WORKER_TOKEN)
+from .model_review_routes import register_model_review_routes
+register_model_review_routes(app,actor,owned,network_owned,audit,network_view,project_view)
 
 # Built React client is served from the same origin for native and container runs.
 FRONTEND=Path(__file__).resolve().parents[2]/'frontend'/'dist'

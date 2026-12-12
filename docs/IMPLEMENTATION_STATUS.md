@@ -9,12 +9,12 @@ Status records this handover rather than the eventual product. Working means an 
 | FR-03 | Working | Create, rename, open, soft-delete and audit projects. |
 | FR-04 | Partial | Cesium 2D/3D ellipsoid, street imagery, boundary, assets, catchment and result visibility. High-resolution terrain/buildings and non-WebGL fallback remain. |
 | FR-05 | Working within supported CRS | Polygon draw/upload; EPSG:4326; persisted geometry; PostGIS geography area and 5 km² limit. |
-| FR-06 | Partial | CSV and GeoJSON import/mapping. GeoPackage, SWMM input import, additional CRS and unit conversions remain. |
+| FR-06 | Partial | CSV/GeoJSON import/mapping plus native SWMM input with explicit CRS/schematic placement, SI/US unit conversion and original hydraulic sections retained. GeoPackage and non-SWMM CRS conversion remain. |
 | FR-07 | Working for supported formats | Required values, IDs, dimensions, units, geometry, boundary coverage, endpoint agreement, downhill gravity slope, outlet reachability, blocking errors and warnings. |
-| FR-08 | Pending | Road/DEM/land-cover acquisition, estimated drainage generation and associated rule review. |
-| FR-09 | Partial | Imported provenance, source notes, content hashes, immutable numbered accepted networks and separate spatial assets. Estimated/user-edited asset lineage awaits those services. |
+| FR-08 | Partial; supplied Lahore output verified | Separate SWMManywhere worker, durable job queue/leases/cancellation, private source artifacts/hashes, Estimated drafts and manual acceptance. Target Windows generation produced a supplied Lahore model. Explicit extent review and conservative map-ring repair pass isolated real database/acceptance/worker checks for that output. Target-laptop acceptance, a second usable Lahore pilot and engineering review remain. |
+| FR-09 | Partial | Imported provenance, source notes, content hashes, immutable numbered accepted networks and separate spatial assets. Generated assets retain Estimated labels and generator/input hashes; edited-scenario lineage remains. |
 | FR-10 | Working | Constant rainfall, editable step profile, CSV, units, graph and immutable saved load. |
-| FR-11 | Partial | Junction volume/duration and flow profile, target validation and conversion. Channel attachment remains. |
+| FR-11 | Partial | Junction/storage volume/duration and flow profile, target validation and conversion. Channel attachment remains. |
 | FR-12 | Working | Reject negatives, missing/wrong units, invalid targets, duplicate/unordered times and out-of-range durations. |
 | FR-13 | Working baseline subset | Real separate PySWMM worker; durable queue/lease/heartbeat; frozen manifest; cancellation; failed-run handling; final diagnostics. Supported translator subset is documented below. |
 | FR-14 | Partial | Node/link status, solver-step integrated flooding volume/duration, first observed flooding and peak depth/flow times. Initial classification/diagnostic thresholds require engineering review; wider solver elements remain. |
@@ -35,18 +35,24 @@ Status records this handover rather than the eventual product. Working means an 
 ## Solver contract in this increment
 
 - SWMM engine 5.2.4 through PySWMM 2.1.0 in the recorded test runtime. Locked backend direct dependencies are in `backend/requirements.txt`.
-- Supported: junctions, free outfalls, circular pipes, rectangular open channels, zero conduit offsets, Horton subcatchments, constant/time-varying rainfall and junction inflows. Storage, LID, pumps, weirs, groundwater, water quality and existing-model input parsing are not implemented.
-- All accepted dimensions are metres; geographic interchange is EPSG:4326. Lengths use WGS84 geodesic distance; study-area enforcement uses PostGIS geography. A consistent vertical datum is supplied by the data owner, not inferred from road geometry.
+- Supported: junctions, free outfalls, circular pipes, rectangular open channels, zero conduit offsets, Horton subcatchments, constant/time-varying rainfall and junction inflows. Native input additionally supports storage, source conduit offsets, original outfall conditions and original supported hydrology. LID, pumps, weirs, orifices, groundwater, water quality and other unsupported nonempty sections are rejected.
+- CSV/GeoJSON dimensions are metres and their geographic interchange is EPSG:4326. Native SWMM imports infer metre/foot and six flow-unit conventions from FLOW_UNITS; source coordinates are transformed using the declared EPSG or explicitly placed schematically for display only. Lengths use WGS84 geodesic distance; study-area enforcement uses PostGIS geography. A consistent vertical datum is supplied by the data owner, not inferred from road geometry.
 - Catchment assumptions: 25% zero-depression impervious area; runoff routed to OUTLET; 100% routing fraction. Outfalls are free. These are explicitly retained in the manifest and require review before real engineering use.
 - Left-constant load policy with whole-second input timestamps/durations; subsecond inputs are rejected. Inflow transitions are encoded over one second because SWMM linearly interpolates its inflow time series. Rainfall gage recording is one second; this can cause SWMM to reduce routing/wet-weather steps, and the engine warning is retained.
 - Flooding volume uses positive node flooding rate multiplied by each actual adaptive solver interval (right-endpoint integration). First overflow and peak timings therefore have solver-step resolution; time-series visualization is sampled approximately once per minute.
 - Junction surcharge uses the highest connected section crown at zero offsets; normalized node depth uses modeled maximum depth. Near-capacity starts at 90%; flooding/surcharge takes precedence. These interpretation rules are versioned initial policies, not calibrated engineering thresholds.
 - Final report continuity diagnostics are read after the engine closes. Missing runoff diagnostics remain null for point-inflow-only cases; missing routing diagnostics reject the run. Absolute continuity error above 10% rejects the run under the initial policy.
-- Per-run limits: 500 nodes, 24-hour modeled duration, 180 seconds wall time. These are execution bounds, not a passed 500-node/24-hour performance benchmark.
+- Per-run limits: 500 nodes for reconstructed GIS models; 1,500 nodes and 5,000 total assets for native imports; 24-hour modeled duration, 180 seconds wall time. These are execution bounds, not a passed 500-node/24-hour performance benchmark.
 - A successful run publishes result series, metrics, generated `.inp`, `.rpt`, engine version, input hashes and output checksum. A cancelled/failed attempt has no published result.
 
 ## Architecture and operational status
 
-The API owns durable records and private artifacts. The separate worker claims jobs through authenticated internal HTTP, sends heartbeats and uses attempt tokens for atomic completion. PostgreSQL/PostGIS is required. The schema bootstrap records baseline version 1; an explicit SQL baseline is included in `db/001_initial.sql`. Alembic-based future migrations are not implemented.
+The API owns durable records and private artifacts. The separate worker claims jobs through authenticated internal HTTP, sends heartbeats and uses attempt tokens for atomic completion. PostgreSQL/PostGIS is required. The schema bootstrap records versions 1, 2 and 3; explicit SQL is included in `db/001_initial.sql` and additive `db/002_generation.sql` and `db/003_catchment_multipolygons.sql`. Alembic-based future migrations are not implemented.
 
 The local launcher serves the built React application and API from one origin. Native scripts and Docker Compose definitions are provided. Internet HTTPS deployment, scheduled backups, restoration rehearsal, multi-user load tests and production hardening are pending. Windows launcher behavior and the Docker image must be exercised on the target laptop; the recorded execution environment is Linux without a Docker engine.
+
+## 28 November 2026 increment
+
+The existing baseline was read from Git commit `f3c0f6d09a112d88113800d7aef2954b18391a04`. The new implementation is isolated on `feature/dec10-core`. This is a verified implementation increment toward the 10 December target, not a statement that every task through that date or 70% of the FYP is complete. See `HANDOVER_DEC10.md` for ownership, outstanding blockers and next work.
+
+Native models are also checked by SWMM in an isolated process before a validation draft is created. Source catchment geometry may be absent; the hydraulic area remains intact and no map polygon is invented. Native model namespaces are retained through stable Gauge asset IDs. Generated model acceptance uses the same validation/acceptance path and never silently clips outfalls or accepts geometry outside the saved area.
