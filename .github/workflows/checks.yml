@@ -32,8 +32,13 @@ jobs:
         working-directory: backend
       - name: Real database, API and hydraulic worker
         working-directory: backend
+        env:
+          # The assistant check uses a local stand-in model (tests/fake_llm.py), never a real AI service.
+          GAUGE_LLM_BASE_URL: http://127.0.0.1:8765/v1
+          GAUGE_LLM_API_KEY: fake-test-key
         run: |
           python -m app.cli init-db
+          python tests/fake_llm.py 8765 >/tmp/gauge-fake-llm.log 2>&1 &
           python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/gauge-api.log 2>&1 &
           api_pid=$!
           python -m app.worker >/tmp/gauge-worker.log 2>&1 &
@@ -45,6 +50,7 @@ jobs:
           done
           python tests/integration_check.py
           python tests/scenario_integration_check.py
+          python tests/assistant_integration_check.py
           python -m tests.generation_integration_check
       - uses: actions/setup-node@v4
         with:

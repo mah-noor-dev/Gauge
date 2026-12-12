@@ -20,6 +20,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import shape, MultiPolygon
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from . import assistant as ai_service
 from .models import User, AuthSession, ResetToken, Project, Network, Node, Link, Catchment, Load, Run, GenerationJob, Artifact, Audit, Scenario, ScenarioRevision, SessionLocal, get_db, now, uid
 from . import domain
 
@@ -169,7 +170,7 @@ def health(db: Session = Depends(get_db)):
 def capabilities():
     seen = getattr(app.state,'worker_seen',None)
     generation_seen = getattr(app.state,'generation_worker_seen',None)
-    return {'version':VERSION,'imports':['GeoJSON','CSV','SWMM .inp'],'swmm_worker_online':bool(seen and (now()-seen).total_seconds()<30),'generation_worker_online':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'smtp_configured':bool(os.getenv('SMTP_HOST')),'ai_available':False,'ml_available':False,'estimated_network_available':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'interventions_available':False,'limits':{'area_km2':5,'upload_mb':50,'features':5000,'simulation_h':24},'notices':['Hydraulic outputs are simulated estimates.','Generated infrastructure remains estimated.']}
+    return {'version':VERSION,'imports':['GeoJSON','CSV','SWMM .inp'],'swmm_worker_online':bool(seen and (now()-seen).total_seconds()<30),'generation_worker_online':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'smtp_configured':bool(os.getenv('SMTP_HOST')),'ai_available':ai_service.available(),'ml_available':False,'estimated_network_available':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'interventions_available':True,'limits':{'area_km2':5,'upload_mb':50,'features':5000,'simulation_h':24},'notices':['Hydraulic outputs are simulated estimates.','Generated infrastructure remains estimated.']}
 
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,db:Session=Depends(get_db)):
@@ -555,6 +556,8 @@ from .scenario_routes import register_scenario_engine_routes
 register_scenario_engine_routes(app,actor,owned,network_owned,audit)
 from .scenario_routes import register_comparison_routes
 register_comparison_routes(app,actor,owned,audit,STORE,Path(__file__).resolve().parents[1]/'fonts')
+from .scenario_routes import register_assistant_routes
+register_assistant_routes(app,actor,owned,audit,STORE)
 
 # Built React client is served from the same origin for native and container runs.
 FRONTEND=Path(__file__).resolve().parents[2]/'frontend'/'dist'
