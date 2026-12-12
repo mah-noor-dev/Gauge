@@ -553,6 +553,8 @@ from .scenario_routes import register_scenario_routes
 register_scenario_routes(app,actor,admin,audit)
 from .scenario_routes import register_scenario_engine_routes
 register_scenario_engine_routes(app,actor,owned,network_owned,audit)
+from .scenario_routes import register_comparison_routes
+register_comparison_routes(app,actor,owned,audit,STORE,Path(__file__).resolve().parents[1]/'fonts')
 
 # Built React client is served from the same origin for native and container runs.
 FRONTEND=Path(__file__).resolve().parents[2]/'frontend'/'dist'

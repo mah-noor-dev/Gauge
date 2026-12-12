@@ -77,6 +77,32 @@ def main():
         check('Removing an intervention creates a new revision', removed['current_revision'] == 4 and [i['type_code'] for i in removed['latest']['interventions']] == ['storage_tank'])
         check('Revision history retained', [r['revision'] for r in a.get(f'/scenarios/{sid}').json()['revisions']] == [1, 2, 3, 4])
         check('Scenario list shows runs', a.get(f'/projects/{pid}/scenarios').json()[0]['runs'][0]['id'] == scen_run['id'])
+        blocked = a.post(f'/projects/{pid}/scenarios', json={'name': 'Blocked P1', 'baseline_network_id': n['id']}).json()
+        blocked = a.post(f"/scenarios/{blocked['id']}/interventions", json={'type_code': 'partial_blockage', 'targets': {'link_id': 'P1'}, 'params': {'blocked_fraction': 0.8}, 'expected_revision': 1}).json()
+        blocked_run = run(blocked['latest']['id'])
+        cmp = a.post(f'/projects/{pid}/comparisons', json={'baseline_run_id': base_run['id'], 'scenario_run_ids': [scen_run['id'], blocked_run['id']]})
+        check('Comparison created for compatible runs', cmp.status_code == 201)
+        result = cmp.json()['result']
+        check('Enlargement shown better and blockage worse at J1',
+              next(r for r in result['scenarios'][0]['assets'] if r['id'] == 'J1')['outcome'] == 'better'
+              and next(r for r in result['scenarios'][1]['assets'] if r['id'] == 'J1')['outcome'] == 'worse')
+        check('Missing cost reported as unavailable, not zero', result['scenarios'][0]['cost']['available'] is False and result['scenarios'][0]['cost']['total'] is None)
+        other_load = a.post(f'/projects/{pid}/loads', json={'name': 'Other inflow', 'network_id': n['id'], 'duration_s': 1800, 'rainfall': None,
+                                                             'point_inflows': [{'target_node_id': 'J1', 'mode': 'volume', 'volume_m3': 500, 'duration_s': 900, 'unit': 'm³'}]}).json()
+        r = a.post(f'/projects/{pid}/runs', json={'network_id': n['id'], 'load_id': other_load['id'], 'scenario_revision_id': rev2['id']}).json()
+        for _ in range(240):
+            r = a.get('/runs/' + r['id']).json()
+            if r['state'] in ['SUCCEEDED', 'FAILED']:
+                break
+            time.sleep(.5)
+        refused = a.post(f'/projects/{pid}/comparisons', json={'baseline_run_id': base_run['id'], 'scenario_run_ids': [r['id']]})
+        check('Different load refused with reason (BR-7)', refused.status_code == 409 and any('different load' in x for x in refused.json()['detail']['reasons']))
+        check('Scenario run cannot be the reference', a.post(f'/projects/{pid}/comparisons', json={'baseline_run_id': scen_run['id'], 'scenario_run_ids': [blocked_run['id']]}).status_code == 409)
+        cid = cmp.json()['id']
+        check('Comparison saved and listed', a.get(f'/projects/{pid}/comparisons').json()[0]['id'] == cid and a.get(f'/comparisons/{cid}').status_code == 200)
+        check('Comparison isolation between users', b.get(f'/comparisons/{cid}').status_code in (401, 404))
+        report = a.get(f'/comparisons/{cid}/report')
+        check('Comparison PDF export', report.status_code == 200 and report.content.startswith(b'%PDF'))
         check('Scenario soft delete', a.delete(f'/scenarios/{sid}').status_code == 204 and a.get(f'/scenarios/{sid}').status_code == 404)
     print(f'{len(checks)} scenario integration checks passed.')
 

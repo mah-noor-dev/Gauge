@@ -24,8 +24,8 @@ Status records this handover rather than the eventual product. Working means an 
 | FR-18 | Working (backend) | Named scenario from an accepted baseline; immutable revisions; each change builds a separate effective network (`status='SCENARIO'`, `parent_version_id`), baseline digest unchanged (BR-1). Scenario run uses the effective network with a load pinned to the baseline (BR-7). Frontend screens remain. |
 | FR-19 | Working (backend, 5 types) | Pipe enlarge, new pipe, storage tank, permeable surface and partial blockage translate into real SWMM input for GIS and native models; catalogue limits, connection points and downhill slope (new pipe) enforced; full network revalidation, native engine check. Preview/apply/remove with 409 on stale revision. Canal, detention basin and rain garden remain. Frontend form remains. |
 | FR-20 | Working (backend) | Upstream/downstream nodes, links and catchments by directed connectivity, labelled connectivity-only. Map highlight remains. |
-| FR-21 | Pending | Compatible intervention-run comparison, differences and sourced indicative cost. Comparison route exists. |
-| FR-22 | Partial | Saved inputs/results, run history, audit activity, JSON project export and basic actual-result PDF with hashes/diagnostics/assumptions. Spatial report figure and scenario comparison report remain. |
+| FR-21 | Working (backend) | Baseline vs up to 4 scenario runs; refuses mismatched baseline, load, policy or non-successful runs with listed reasons (BR-7); network-wide deltas, per-asset better/worse/unchanged/new, cost or Unavailable; saved with input hashes. Compare screen remains. |
+| FR-22 | Working (backend) | Comparison PDF: shared inputs and hashes, network-wide table, interventions, changed assets, method/limits, reproducibility. Saved inputs/results, run history, audit activity, JSON project export and capacity PDF as before. |
 | FR-23 | Pending | External LLM action generation and clarification. UI has explicit disconnected state. |
 | FR-24 | Pending | Validated, expiring, confirm-once AI proposal persistence. |
 | FR-25 | Pending | Grounded external assistant explanations citing run values. |
@@ -70,3 +70,9 @@ Native models are also checked by SWMM in an isolated process before a validatio
 - `app/scenario.py`: pure translators (GIS + native SWMM), deterministic replay, cost snapshot per intervention (unavailable while catalogue costs are empty), affected components.
 - Routes: scenario create/list/get/delete, intervention preview/apply/remove, affected components; `POST /runs` accepts `scenario_revision_id`. Contract in `docs/API_SCENARIOS.md`.
 - Verification: 43 pure tests pass (same single pre-existing `geopandas` failure), including real SWMM runs showing enlargement, storage and a new relief pipe lower overflow and blockage raises it; native SWMM text edits verified. On real PostGIS + API + worker: 21 new scenario integration checks and the existing 35 checks pass. CI now runs `tests/scenario_integration_check.py`.
+
+## 12 December 2026 increment (feature/ali-comparison)
+
+- `app/comparison.py` (rules, per-asset outcome, PDF) and comparison routes; contract in `docs/API_SCENARIOS.md`.
+- Verification: 52 pure tests pass (same single pre-existing `geopandas` failure), incl. real SWMM runs where enlargement compares better and blockage worse at J1. On real PostGIS + API + worker: 29 scenario/comparison integration checks and the existing 35 checks pass; PDF rendered and inspected.
+- Finding from the reference network: enlarging P1 cuts total overflow by about 46% under the 1,000 m³ test inflow but moves overflow to J2 (Within → Overloaded). The comparison makes this visible per asset.
