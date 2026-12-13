@@ -170,7 +170,7 @@ def health(db: Session = Depends(get_db)):
 def capabilities():
     seen = getattr(app.state,'worker_seen',None)
     generation_seen = getattr(app.state,'generation_worker_seen',None)
-    return {'version':VERSION,'imports':['GeoJSON','CSV','SWMM .inp'],'swmm_worker_online':bool(seen and (now()-seen).total_seconds()<30),'generation_worker_online':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'smtp_configured':bool(os.getenv('SMTP_HOST')),'ai_available':ai_service.available(),'ml_available':False,'estimated_network_available':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'interventions_available':True,'limits':{'area_km2':5,'upload_mb':50,'features':5000,'simulation_h':24},'notices':['Hydraulic outputs are simulated estimates.','Generated infrastructure remains estimated.']}
+    return {'version':VERSION,'imports':['GeoJSON','CSV','SWMM .inp'],'swmm_worker_online':bool(seen and (now()-seen).total_seconds()<30),'generation_worker_online':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'smtp_configured':bool(os.getenv('SMTP_HOST')),'ai_available':ai_service.available(),'cesium_ion_token':os.getenv('GAUGE_CESIUM_ION_TOKEN',''),'ml_available':False,'estimated_network_available':bool(generation_seen and (now()-generation_seen).total_seconds()<30),'interventions_available':True,'limits':{'area_km2':5,'upload_mb':50,'features':5000,'simulation_h':24},'notices':['Hydraulic outputs are simulated estimates.','Generated infrastructure remains estimated.']}
 
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,db:Session=Depends(get_db)):
