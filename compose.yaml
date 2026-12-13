@@ -31,6 +31,7 @@ services:
       GAUGE_LLM_API_KEY: ${GAUGE_LLM_API_KEY:-}
       GAUGE_LLM_BASE_URL: ${GAUGE_LLM_BASE_URL:-https://api.groq.com/openai/v1}
       GAUGE_LLM_MODEL: ${GAUGE_LLM_MODEL:-openai/gpt-oss-120b}
+      GAUGE_CESIUM_ION_TOKEN: ${GAUGE_CESIUM_ION_TOKEN:-}
     command: ["sh", "-c", "python -m app.cli init-db && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     ports:
       - "127.0.0.1:8080:8000"
@@ -65,6 +66,7 @@ services:
       GAUGE_WORKER_TOKEN: ${GAUGE_WORKER_TOKEN}
       GAUGE_API_URL: http://api:8000
       GAUGE_GENERATION_DIR: /app/data/generation
+      GAUGE_BUILDING_SOURCE: ${GAUGE_BUILDING_SOURCE:-auto}
     volumes:
       - gauge_generation:/app/data/generation
     depends_on:
